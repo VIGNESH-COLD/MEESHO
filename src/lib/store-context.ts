@@ -7,6 +7,47 @@ export type Profile = {
   phone: string;
   city: string;
 };
+export type Address = {
+  id: string;
+  fullName: string;
+  phone: string;
+  line1: string;
+  line2: string;
+  city: string;
+  state: string;
+  pincode: string;
+  isDefault: boolean;
+};
+export type NewAddress = Omit<Address, "id">;
+export type PaymentMethod = "cod" | "upi" | "card";
+export type OrderStatus = "placed" | "confirmed" | "cancelled";
+export type PaymentStatus = "pending" | "paid" | "refunded";
+export type OrderItem = {
+  id: string;
+  productId: string;
+  productName: string;
+  image: string;
+  size: string;
+  color: string;
+  unitPrice: number;
+  quantity: number;
+  lineTotal: number;
+};
+export type Order = {
+  id: string;
+  orderNumber: string;
+  status: OrderStatus;
+  paymentMethod: PaymentMethod;
+  paymentStatus: PaymentStatus;
+  paymentRef: string | null;
+  subtotal: number;
+  deliveryFee: number;
+  total: number;
+  shippingAddress: Omit<Address, "id" | "isDefault">;
+  items: OrderItem[];
+  createdAt: string;
+  cancelledAt: string | null;
+};
 export type Store = {
   backend: "demo" | "supabase";
   products: Product[];
@@ -18,6 +59,8 @@ export type Store = {
   profile: Profile | null;
   cart: CartItem[];
   wishlist: string[];
+  addresses: Address[];
+  orders: Order[];
   notice: string;
   storageError: boolean;
   toast: (message: string) => void;
@@ -26,6 +69,15 @@ export type Store = {
   remove: (key: string) => void;
   saveForLater: (key: string) => void;
   toggleWish: (id: string) => void;
+  addAddress: (address: NewAddress) => Promise<Address>;
+  deleteAddress: (id: string) => Promise<void>;
+  setDefaultAddress: (id: string) => Promise<void>;
+  placeOrder: (
+    addressId: string,
+    paymentMethod: PaymentMethod,
+    paymentRef?: string,
+  ) => Promise<{ id: string; orderNumber: string }>;
+  cancelOrder: (orderId: string) => Promise<void>;
   signup: (
     name: string,
     email: string,

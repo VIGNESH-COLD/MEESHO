@@ -14,7 +14,11 @@ test("Postgres migrations enforce account isolation, stock limits and idempotent
       grant usage on schema public,auth,storage to anon,authenticated;grant execute on function auth.uid() to anon,authenticated;
       create table storage.buckets(id text primary key,name text,public boolean);
       create table storage.objects(id uuid primary key,bucket_id text);alter table storage.objects enable row level security;`);
-    for (const file of ["001_storefront.sql", "002_account_sync.sql"])
+    for (const file of [
+      "001_storefront.sql",
+      "002_account_sync.sql",
+      "003_checkout_orders.sql",
+    ])
       await db.exec(
         await fs.readFile(
           new URL(`../supabase/migrations/${file}`, import.meta.url),
@@ -161,6 +165,88 @@ test("Postgres migrations enforce account isolation, stock limits and idempotent
       "anon",
     );
     assert.equal(anonProducts.rows.length, 24);
+
+    // Checkout, addresses, orders, stock decrement, isolation and cancel/restore
+    const addr = (
+      await as(alice, (tx) =>
+        tx.query(
+          "insert into public.addresses(user_id,full_name,phone,line1,city,state,pincode,is_default) values($1,'Alice','9876543210','12 MG Road','Bengaluru','Karnataka','560001',true) returning id",
+          [alice],
+        ),
+      )
+    ).rows[0];
+    assert.equal(
+      (await as(bob, (tx) => tx.query("select * from public.addresses"))).rows
+        .length,
+      0,
+    );
+    await as(alice, (tx) => change(tx, 2));
+    const stockBefore = (
+      await db.query("select stock from public.product_variants where id=$1", [
+        variant.id,
+      ])
+    ).rows[0].stock;
+    await assert.rejects(
+      as(bob, (tx) =>
+        tx.query("select public.place_order($1,'cod',null)", [addr.id]),
+      ),
+      /delivery address/i,
+    );
+    await assert.rejects(
+      as(alice, (tx) =>
+        tx.query(
+          "insert into public.orders(order_number,user_id,payment_method,payment_status,subtotal,total,shipping_address) values('MSH-BAD',$1,'cod','pending',1,1,'{}')",
+          [alice],
+        ),
+      ),
+      /permission denied/i,
+    );
+    const placed = (
+      await as(alice, (tx) =>
+        tx.query("select public.place_order($1,'upi','SIM-UPI-alice@upi') as r", [
+          addr.id,
+        ]),
+      )
+    ).rows[0].r;
+    assert.ok(placed.orderNumber.startsWith("MSH-"));
+    assert.equal(
+      (await as(alice, (tx) => tx.query("select * from public.cart_items")))
+        .rows.length,
+      0,
+    );
+    assert.equal(
+      (await as(bob, (tx) => tx.query("select * from public.orders"))).rows
+        .length,
+      0,
+    );
+    const stockAfterOrder = (
+      await db.query("select stock from public.product_variants where id=$1", [
+        variant.id,
+      ])
+    ).rows[0].stock;
+    assert.equal(stockAfterOrder, stockBefore - 2);
+    await assert.rejects(
+      as(bob, (tx) => tx.query("select public.cancel_order($1)", [placed.id])),
+      /not found/i,
+    );
+    await as(alice, (tx) =>
+      tx.query("select public.cancel_order($1)", [placed.id]),
+    );
+    const cancelled = (
+      await as(alice, (tx) =>
+        tx.query("select status,payment_status from public.orders where id=$1", [
+          placed.id,
+        ]),
+      )
+    ).rows[0];
+    assert.equal(cancelled.status, "cancelled");
+    assert.equal(cancelled.payment_status, "refunded");
+    const stockAfterCancel = (
+      await db.query("select stock from public.product_variants where id=$1", [
+        variant.id,
+      ])
+    ).rows[0].stock;
+    assert.equal(stockAfterCancel, stockBefore);
   } finally {
     await db.close();
   }

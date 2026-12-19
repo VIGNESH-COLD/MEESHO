@@ -16,14 +16,31 @@ import {
   readGuest,
   type Guest,
 } from "./guest";
-import { StoreContext, type Profile, type Store } from "./store-context";
+import {
+  StoreContext,
+  type Address,
+  type Order,
+  type OrderItem,
+  type PaymentMethod,
+  type PaymentStatus,
+  type OrderStatus,
+  type Profile,
+  type Store,
+} from "./store-context";
 
 type AccountData = {
   owner: string;
   profile: Profile;
   cart: CartItem[];
   wishlist: string[];
+  addresses: Address[];
+  orders: Order[];
 };
+const isMissingTable = (error: { code?: string; message?: string } | null) =>
+  !!error &&
+  (error.code === "PGRST205" ||
+    error.code === "42P01" ||
+    /does not exist|schema cache/i.test(error.message || ""));
 const db = supabase!;
 const noProducts: Product[] = [];
 const message = (error: unknown) =>
@@ -36,13 +53,80 @@ async function loadAccount(
   user: User,
   products: Product[],
 ): Promise<AccountData> {
-  const [profile, cart, wishes] = await Promise.all([
+  const [profile, cart, wishes, addressRes, orderRes] = await Promise.all([
     db.from("profiles").select("id,name,phone,city").eq("id", user.id).single(),
     db.from("cart_items").select("variant_id,quantity").eq("user_id", user.id),
     db.from("wishlist_items").select("product_id").eq("user_id", user.id),
+    db
+      .from("addresses")
+      .select("id,full_name,phone,line1,line2,city,state,pincode,is_default")
+      .eq("user_id", user.id)
+      .order("is_default", { ascending: false })
+      .order("created_at", { ascending: false }),
+    db
+      .from("orders")
+      .select(
+        "id,order_number,status,payment_method,payment_status,payment_ref,subtotal,delivery_fee,total,shipping_address,created_at,cancelled_at,order_items(id,product_id,product_name,image,size,color,unit_price,quantity,line_total)",
+      )
+      .eq("user_id", user.id)
+      .order("created_at", { ascending: false }),
   ]);
   for (const result of [profile, cart, wishes])
     if (result.error) throw new Error(result.error.message);
+  if (addressRes.error && !isMissingTable(addressRes.error))
+    throw new Error(addressRes.error.message);
+  if (orderRes.error && !isMissingTable(orderRes.error))
+    throw new Error(orderRes.error.message);
+  const addresses: Address[] = (addressRes.data || []).map((row) => ({
+    id: row.id,
+    fullName: row.full_name,
+    phone: row.phone,
+    line1: row.line1,
+    line2: row.line2,
+    city: row.city,
+    state: row.state,
+    pincode: row.pincode,
+    isDefault: row.is_default,
+  }));
+  const orders: Order[] = (orderRes.data || []).map((row) => ({
+    id: row.id,
+    orderNumber: row.order_number,
+    status: row.status as OrderStatus,
+    paymentMethod: row.payment_method as PaymentMethod,
+    paymentStatus: row.payment_status as PaymentStatus,
+    paymentRef: row.payment_ref,
+    subtotal: row.subtotal,
+    deliveryFee: row.delivery_fee,
+    total: row.total,
+    shippingAddress: row.shipping_address as Order["shippingAddress"],
+    items: (
+      (row.order_items || []) as Array<{
+        id: string;
+        product_id: string;
+        product_name: string;
+        image: string;
+        size: string;
+        color: string;
+        unit_price: number;
+        quantity: number;
+        line_total: number;
+      }>
+    ).map(
+      (item): OrderItem => ({
+        id: item.id,
+        productId: item.product_id,
+        productName: item.product_name,
+        image: item.image,
+        size: item.size,
+        color: item.color,
+        unitPrice: item.unit_price,
+        quantity: item.quantity,
+        lineTotal: item.line_total,
+      }),
+    ),
+    createdAt: row.created_at,
+    cancelledAt: row.cancelled_at,
+  }));
   return {
     owner: user.id,
     profile: {
@@ -67,6 +151,8 @@ async function loadAccount(
         : [];
     }),
     wishlist: (wishes.data || []).map((row) => row.product_id),
+    addresses,
+    orders,
   };
 }
 export function SupabaseStoreProvider({ children }: { children: ReactNode }) {
@@ -226,6 +312,8 @@ export function SupabaseStoreProvider({ children }: { children: ReactNode }) {
   const current = account?.owner === userId ? account : null;
   const cart = signedIn ? current?.cart || [] : guest.cart;
   const wishlist = signedIn ? current?.wishlist || [] : guest.wishlist;
+  const addresses = signedIn ? current?.addresses || [] : [];
+  const orders = signedIn ? current?.orders || [] : [];
   const value: Store = {
     backend: "supabase",
     products,
@@ -245,6 +333,8 @@ export function SupabaseStoreProvider({ children }: { children: ReactNode }) {
     profile: current?.profile || null,
     cart,
     wishlist,
+    addresses,
+    orders,
     notice,
     storageError,
     toast,
@@ -364,6 +454,125 @@ export function SupabaseStoreProvider({ children }: { children: ReactNode }) {
         });
         if (error) throw error;
       }, "Moved to your wishlist");
+    },
+    async addAddress(fields) {
+      const user = userRef.current;
+      if (!user) throw new Error("Please log in to save an address.");
+      const makeDefault =
+        fields.isDefault || (accountRef.current?.addresses.length || 0) === 0;
+      if (makeDefault) {
+        const { error: resetError } = await db
+          .from("addresses")
+          .update({ is_default: false })
+          .eq("user_id", user.id);
+        if (resetError) throw new Error(resetError.message);
+      }
+      const { data, error } = await db
+        .from("addresses")
+        .insert({
+          user_id: user.id,
+          full_name: fields.fullName.trim(),
+          phone: fields.phone.trim(),
+          line1: fields.line1.trim(),
+          line2: fields.line2.trim(),
+          city: fields.city.trim(),
+          state: fields.state.trim(),
+          pincode: fields.pincode.trim(),
+          is_default: makeDefault,
+        })
+        .select("id,full_name,phone,line1,line2,city,state,pincode,is_default")
+        .single();
+      if (error || !data)
+        throw new Error(error?.message || "Could not save your address.");
+      const loaded = await loadAccount(user, productsRef.current);
+      if (userRef.current?.id === user.id) {
+        accountRef.current = loaded;
+        setAccount(loaded);
+      }
+      toast("Address saved");
+      return {
+        id: data.id,
+        fullName: data.full_name,
+        phone: data.phone,
+        line1: data.line1,
+        line2: data.line2,
+        city: data.city,
+        state: data.state,
+        pincode: data.pincode,
+        isDefault: data.is_default,
+      };
+    },
+    async deleteAddress(id) {
+      const user = userRef.current;
+      if (!user) throw new Error("Please log in again.");
+      const { error } = await db
+        .from("addresses")
+        .delete()
+        .eq("user_id", user.id)
+        .eq("id", id);
+      if (error) throw new Error(error.message);
+      const loaded = await loadAccount(user, productsRef.current);
+      if (userRef.current?.id === user.id) {
+        accountRef.current = loaded;
+        setAccount(loaded);
+      }
+      toast("Address removed");
+    },
+    async setDefaultAddress(id) {
+      const user = userRef.current;
+      if (!user) throw new Error("Please log in again.");
+      const { error: resetError } = await db
+        .from("addresses")
+        .update({ is_default: false })
+        .eq("user_id", user.id);
+      if (resetError) throw new Error(resetError.message);
+      const { error } = await db
+        .from("addresses")
+        .update({ is_default: true })
+        .eq("user_id", user.id)
+        .eq("id", id);
+      if (error) throw new Error(error.message);
+      const loaded = await loadAccount(user, productsRef.current);
+      if (userRef.current?.id === user.id) {
+        accountRef.current = loaded;
+        setAccount(loaded);
+      }
+      toast("Default address updated");
+    },
+    async placeOrder(addressId, paymentMethod, paymentRef) {
+      const user = userRef.current;
+      if (!user) throw new Error("Please log in to place an order.");
+      await queue.current;
+      const { data, error } = await db.rpc("place_order", {
+        p_address_id: addressId,
+        p_payment_method: paymentMethod,
+        p_payment_ref: paymentRef || null,
+      });
+      if (error) throw new Error(error.message);
+      const result = data as { id: string; orderNumber: string };
+      void catalog.refetch();
+      const loaded = await loadAccount(user, productsRef.current);
+      if (userRef.current?.id === user.id) {
+        accountRef.current = loaded;
+        setAccount(loaded);
+      }
+      toast(`Order ${result.orderNumber} placed`);
+      return result;
+    },
+    async cancelOrder(orderId) {
+      const user = userRef.current;
+      if (!user) throw new Error("Please log in again.");
+      const { error } = await db.rpc("cancel_order", {
+        p_order_id: orderId,
+      });
+      if (error) throw new Error(error.message);
+      void catalog.refetch();
+      const loaded = await loadAccount(user, productsRef.current);
+      if (userRef.current?.id === user.id) {
+        accountRef.current = loaded;
+        setAccount(loaded);
+      }
+      toast("Order cancelled");
     },
     async signup(name, email, password) {
       if (name.trim().length < 2)

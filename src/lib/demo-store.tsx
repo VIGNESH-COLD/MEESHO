@@ -1,5 +1,11 @@
 import { useState, type ReactNode } from "react";
-import { StoreContext, type Store, type Profile } from "./store-context";
+import {
+  StoreContext,
+  type Address,
+  type Order,
+  type Profile,
+  type Store,
+} from "./store-context";
 import { cartKey, findProduct, products, type CartItem } from "./catalog";
 
 type Account = Profile & { salt: string; hash: string };
@@ -9,6 +15,8 @@ type Data = {
   currentId: string | null;
   carts: Record<string, CartItem[]>;
   wishes: Record<string, string[]>;
+  addresses: Record<string, Address[]>;
+  orders: Record<string, Order[]>;
 };
 const blank: Data = {
   version: 1,
@@ -16,6 +24,8 @@ const blank: Data = {
   currentId: null,
   carts: {},
   wishes: {},
+  addresses: {},
+  orders: {},
 };
 function read(): Data {
   try {
@@ -26,7 +36,11 @@ function read(): Data {
       value.carts &&
       value.wishes
     )
-      return value;
+      return {
+        ...value,
+        addresses: value.addresses || {},
+        orders: value.orders || {},
+      };
   } catch {
     /* A new session can recover from a corrupt or unavailable store. */
   }
@@ -62,6 +76,8 @@ export function DemoStoreProvider({ children }: { children: ReactNode }) {
   const owner = profile?.id || "guest";
   const cart = data.carts[owner] || [];
   const wishlist = data.wishes[owner] || [];
+  const addresses = profile ? data.addresses[owner] || [] : [];
+  const orders = profile ? data.orders[owner] || [] : [];
   function commit(change: (previous: Data) => Data) {
     setData((previous) => {
       const next = change(previous);
@@ -117,6 +133,8 @@ export function DemoStoreProvider({ children }: { children: ReactNode }) {
     profile,
     cart,
     wishlist,
+    addresses,
+    orders,
     notice,
     storageError,
     toast,
@@ -201,6 +219,132 @@ export function DemoStoreProvider({ children }: { children: ReactNode }) {
         };
       });
       toast("Moved to your wishlist");
+    },
+    async addAddress(fields) {
+      if (!profile) throw new Error("Please log in to save an address.");
+      const created: Address = {
+        ...fields,
+        id: crypto.randomUUID(),
+        fullName: fields.fullName.trim(),
+        phone: fields.phone.trim(),
+        line1: fields.line1.trim(),
+        line2: fields.line2.trim(),
+        city: fields.city.trim(),
+        state: fields.state.trim(),
+        pincode: fields.pincode.trim(),
+        isDefault:
+          fields.isDefault || (data.addresses[owner] || []).length === 0,
+      };
+      commit((p) => {
+        const current = p.addresses[owner] || [];
+        const updated = created.isDefault
+          ? current.map((a) => ({ ...a, isDefault: false }))
+          : current;
+        return {
+          ...p,
+          addresses: { ...p.addresses, [owner]: [created, ...updated] },
+        };
+      });
+      toast("Address saved");
+      return created;
+    },
+    async deleteAddress(id) {
+      commit((p) => ({
+        ...p,
+        addresses: {
+          ...p.addresses,
+          [owner]: (p.addresses[owner] || []).filter((a) => a.id !== id),
+        },
+      }));
+      toast("Address removed");
+    },
+    async setDefaultAddress(id) {
+      commit((p) => ({
+        ...p,
+        addresses: {
+          ...p.addresses,
+          [owner]: (p.addresses[owner] || []).map((a) => ({
+            ...a,
+            isDefault: a.id === id,
+          })),
+        },
+      }));
+      toast("Default address updated");
+    },
+    async placeOrder(addressId, paymentMethod, paymentRef) {
+      if (!profile) throw new Error("Please log in to place an order.");
+      const addr = (data.addresses[owner] || []).find(
+        (a) => a.id === addressId,
+      );
+      if (!addr) throw new Error("Choose a valid delivery address.");
+      const currentCart = data.carts[owner] || [];
+      if (!currentCart.length) throw new Error("Your cart is empty.");
+      const items = currentCart.map((row) => {
+        const product = findProduct(row.productId);
+        if (!product) throw new Error("A product in your cart is unavailable.");
+        return {
+          id: crypto.randomUUID(),
+          productId: product.id,
+          productName: product.name,
+          image: product.images[0] || "",
+          size: row.size,
+          color: row.color,
+          unitPrice: product.price,
+          quantity: row.quantity,
+          lineTotal: product.price * row.quantity,
+        };
+      });
+      const subtotal = items.reduce((sum, i) => sum + i.lineTotal, 0);
+      const order: Order = {
+        id: crypto.randomUUID(),
+        orderNumber: `MSH-${crypto.randomUUID().replace(/-/g, "").slice(0, 8).toUpperCase()}`,
+        status: paymentMethod === "cod" ? "placed" : "confirmed",
+        paymentMethod,
+        paymentStatus: paymentMethod === "cod" ? "pending" : "paid",
+        paymentRef: paymentRef?.trim() || null,
+        subtotal,
+        deliveryFee: 0,
+        total: subtotal,
+        shippingAddress: {
+          fullName: addr.fullName,
+          phone: addr.phone,
+          line1: addr.line1,
+          line2: addr.line2,
+          city: addr.city,
+          state: addr.state,
+          pincode: addr.pincode,
+        },
+        items,
+        createdAt: new Date().toISOString(),
+        cancelledAt: null,
+      };
+      commit((p) => ({
+        ...p,
+        carts: { ...p.carts, [owner]: [] },
+        orders: { ...p.orders, [owner]: [order, ...(p.orders[owner] || [])] },
+      }));
+      toast(`Order ${order.orderNumber} placed`);
+      return { id: order.id, orderNumber: order.orderNumber };
+    },
+    async cancelOrder(orderId) {
+      commit((p) => ({
+        ...p,
+        orders: {
+          ...p.orders,
+          [owner]: (p.orders[owner] || []).map((o) =>
+            o.id === orderId && o.status !== "cancelled"
+              ? {
+                  ...o,
+                  status: "cancelled",
+                  paymentStatus:
+                    o.paymentStatus === "paid" ? "refunded" : o.paymentStatus,
+                  cancelledAt: new Date().toISOString(),
+                }
+              : o,
+          ),
+        },
+      }));
+      toast("Order cancelled");
     },
     async signup(name, email, password) {
       const normalized = email.trim().toLowerCase();

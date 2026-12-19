@@ -21,20 +21,25 @@ import {
   Check,
   ChevronDown,
   ChevronRight,
+  CreditCard,
   Heart,
   LogOut,
+  MapPin,
   Minus,
+  Package,
   Plus,
   Search,
   ShieldCheck,
   ShoppingBag,
   ShoppingCart,
   SlidersHorizontal,
+  Smartphone,
   Sparkles,
   Star,
   Trash2,
   Truck,
   UserRound,
+  Wallet,
   X,
 } from "lucide-react";
 import {
@@ -47,7 +52,11 @@ import {
   type Product,
 } from "./lib/catalog";
 import { StoreProvider } from "./lib/store";
-import { useStore } from "./lib/store-context";
+import {
+  useStore,
+  type Order,
+  type PaymentMethod,
+} from "./lib/store-context";
 
 const client = new QueryClient();
 const categoryUrl = (name: string) => `/?category=${encodeURIComponent(name)}`;
@@ -948,12 +957,16 @@ function CartPage() {
             <div className="summary-note">
               <ShieldCheck size={20} />
               <p>
-                This is a demo cart. Checkout and payments are outside this
-                build.
+                {profile
+                  ? "Ready to check out with Cash on Delivery or simulated UPI / Card."
+                  : "Log in or sign up at checkout to save your address and track orders."}
               </p>
             </div>
-            <Link className="button" to="/">
-              Find more favourites
+            <Link
+              className="button"
+              to={profile ? "/checkout" : "/auth?next=/checkout"}
+            >
+              Proceed to checkout
               <ArrowRight size={17} />
             </Link>
           </aside>
@@ -1160,11 +1173,804 @@ function AuthPage() {
     </main>
   );
 }
+const paymentLabels: Record<PaymentMethod, string> = {
+  cod: "Cash on Delivery",
+  upi: "UPI (simulated)",
+  card: "Card (simulated)",
+};
+const orderDate = (iso: string) =>
+  new Intl.DateTimeFormat("en-IN", {
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+  }).format(new Date(iso));
+function AddressForm({
+  defaultName = "",
+  defaultPhone = "",
+  defaultCity = "",
+  submitLabel = "Save address",
+  onCancel,
+  onSaved,
+}: {
+  defaultName?: string;
+  defaultPhone?: string;
+  defaultCity?: string;
+  submitLabel?: string;
+  onCancel?: () => void;
+  onSaved?: (id: string) => void;
+}) {
+  const { addAddress } = useStore();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  async function submit(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    const data = new FormData(e.currentTarget);
+    const fullName = String(data.get("fullName") || "").trim();
+    const phone = String(data.get("phone") || "").trim();
+    const line1 = String(data.get("line1") || "").trim();
+    const line2 = String(data.get("line2") || "").trim();
+    const city = String(data.get("city") || "").trim();
+    const state = String(data.get("state") || "").trim();
+    const pincode = String(data.get("pincode") || "").trim();
+    if (fullName.length < 2) {
+      setError("Enter a recipient name with at least 2 characters.");
+      return;
+    }
+    if (!/^[+\d\s()-]{7,20}$/.test(phone)) {
+      setError("Enter a valid phone number.");
+      return;
+    }
+    if (!/^\d{6}$/.test(pincode)) {
+      setError("Enter a 6-digit PIN code.");
+      return;
+    }
+    setError("");
+    setBusy(true);
+    try {
+      const saved = await addAddress({
+        fullName,
+        phone,
+        line1,
+        line2,
+        city,
+        state,
+        pincode,
+        isDefault: data.get("isDefault") === "on",
+      });
+      e.currentTarget.reset();
+      onSaved?.(saved.id);
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : "Could not save your address.",
+      );
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <form className="address-form" onSubmit={submit}>
+      <div className="form-row">
+        <label>
+          Full name
+          <input
+            name="fullName"
+            defaultValue={defaultName}
+            placeholder="Recipient name"
+            required
+            minLength={2}
+            maxLength={70}
+          />
+        </label>
+        <label>
+          Phone number
+          <input
+            name="phone"
+            type="tel"
+            defaultValue={defaultPhone}
+            placeholder="10-digit mobile number"
+            required
+            maxLength={20}
+          />
+        </label>
+      </div>
+      <label>
+        Address line 1
+        <input
+          name="line1"
+          placeholder="House no., building, street"
+          required
+          minLength={3}
+          maxLength={160}
+        />
+      </label>
+      <label>
+        Area / Landmark (optional)
+        <input
+          name="line2"
+          placeholder="Colony, apartment, landmark"
+          maxLength={160}
+        />
+      </label>
+      <div className="form-row form-row-3">
+        <label>
+          City
+          <input
+            name="city"
+            defaultValue={defaultCity}
+            placeholder="City"
+            required
+            minLength={2}
+            maxLength={80}
+          />
+        </label>
+        <label>
+          State
+          <input
+            name="state"
+            placeholder="State"
+            required
+            minLength={2}
+            maxLength={80}
+          />
+        </label>
+        <label>
+          PIN code
+          <input
+            name="pincode"
+            inputMode="numeric"
+            placeholder="560001"
+            required
+            pattern="[0-9]{6}"
+            maxLength={6}
+          />
+        </label>
+      </div>
+      <label className="checkbox-row">
+        <input type="checkbox" name="isDefault" />
+        <span>Set as default delivery address</span>
+      </label>
+      {error && (
+        <p className="error" role="alert">
+          {error}
+        </p>
+      )}
+      <div className="form-actions">
+        <button className="button" disabled={busy}>
+          {busy ? "Saving…" : submitLabel}
+          <Check size={16} />
+        </button>
+        {onCancel && (
+          <button
+            type="button"
+            className="button secondary"
+            onClick={onCancel}
+            disabled={busy}
+          >
+            Cancel
+          </button>
+        )}
+      </div>
+    </form>
+  );
+}
+function CheckoutPage() {
+  const { profile, cart, products, addresses, placeOrder } = useStore();
+  const navigate = useNavigate();
+  const defaultId =
+    addresses.find((a) => a.isDefault)?.id || addresses[0]?.id || "";
+  const [selectedAddress, setSelectedAddress] = useState("");
+  const [showNewAddress, setShowNewAddress] = useState(false);
+  const [method, setMethod] = useState<PaymentMethod>("cod");
+  const [upiId, setUpiId] = useState("");
+  const [cardLast4, setCardLast4] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const effectiveAddressId =
+    addresses.some((a) => a.id === selectedAddress) ? selectedAddress : defaultId;
+  const addingNewAddress = addresses.length === 0 || showNewAddress;
+  if (!profile) {
+    return (
+      <main className="page-width collection-page">
+        <Empty
+          icon="bag"
+          title="Log in to check out"
+          text="Sign in or create an account to add your delivery address and place your order."
+          action="Log in / Sign up"
+          to="/auth?next=/checkout"
+        />
+      </main>
+    );
+  }
+  const rows = cart
+    .map((item) => ({ item, p: products.find((p) => p.id === item.productId) }))
+    .filter((row): row is { item: typeof row.item; p: Product } => !!row.p);
+  const total = rows.reduce((sum, { item, p }) => sum + p.price * item.quantity, 0);
+  if (!rows.length) {
+    return (
+      <main className="page-width collection-page">
+        <Empty
+          icon="bag"
+          title="Your cart is empty"
+          text="Add something lovely to your cart before checking out."
+          action="Start shopping"
+          to="/"
+        />
+      </main>
+    );
+  }
+  async function submitOrder() {
+    setError("");
+    const activeAddressId = effectiveAddressId;
+    if (!activeAddressId) {
+      setError("Save and select a delivery address first.");
+      return;
+    }
+    let paymentRef: string | undefined;
+    if (method === "upi") {
+      if (!upiId.trim() || !upiId.includes("@")) {
+        setError("Enter a valid demo UPI ID (for example: name@upi).");
+        return;
+      }
+      paymentRef = `SIM-UPI-${upiId.trim().slice(0, 40)}`;
+    }
+    if (method === "card") {
+      const digits = cardLast4.replace(/\D/g, "");
+      if (digits.length < 4) {
+        setError("Enter the last 4 digits of a test card (e.g., 4242).");
+        return;
+      }
+      paymentRef = `SIM-CARD-${digits.slice(-4)}`;
+    }
+    setBusy(true);
+    try {
+      const placed = await placeOrder(activeAddressId, method, paymentRef);
+      navigate(`/orders/${placed.id}?placed=1`, { replace: true });
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : "Could not place your order.",
+      );
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <main className="page-width collection-page">
+      <div className="page-heading">
+        <div>
+          <h1>
+            Checkout <ShieldCheck size={27} />
+          </h1>
+          <p>Choose your delivery address and payment method.</p>
+        </div>
+        <Link to="/cart" className="text-link">
+          <ArrowLeft size={16} />
+          Back to cart
+        </Link>
+      </div>
+      <div className="cart-layout checkout-layout">
+        <div className="checkout-steps">
+          <section className="panel-card">
+            <div className="panel-head">
+              <h2>
+                <MapPin size={19} /> 1. Delivery address
+              </h2>
+              {addresses.length > 0 && !addingNewAddress && (
+                <button
+                  type="button"
+                  className="text-link"
+                  onClick={() => setShowNewAddress(true)}
+                >
+                  <Plus size={15} /> Add new address
+                </button>
+              )}
+            </div>
+            {addresses.length > 0 && (
+              <div className="address-grid">
+                {addresses.map((addr) => (
+                  <label
+                    key={addr.id}
+                    className={`address-option ${
+                      effectiveAddressId === addr.id ? "selected" : ""
+                    }`}
+                  >
+                    <input
+                      type="radio"
+                      name="address"
+                      checked={effectiveAddressId === addr.id}
+                      onChange={() => {
+                        setSelectedAddress(addr.id);
+                        setShowNewAddress(false);
+                      }}
+                    />
+                    <div>
+                      <strong>
+                        {addr.fullName}
+                        {addr.isDefault && (
+                          <span className="status-pill">Default</span>
+                        )}
+                      </strong>
+                      <p>
+                        {addr.line1}
+                        {addr.line2 ? `, ${addr.line2}` : ""}
+                      </p>
+                      <p>
+                        {addr.city}, {addr.state} – {addr.pincode}
+                      </p>
+                      <p className="muted-meta">Phone: {addr.phone}</p>
+                    </div>
+                  </label>
+                ))}
+              </div>
+            )}
+            {addingNewAddress && (
+              <div className="new-address-box">
+                <h3>Add a new address</h3>
+                <AddressForm
+                  defaultName={profile.name}
+                  defaultPhone={profile.phone}
+                  defaultCity={profile.city}
+                  submitLabel="Save & deliver here"
+                  onCancel={
+                    addresses.length > 0
+                      ? () => setShowNewAddress(false)
+                      : undefined
+                  }
+                  onSaved={(id) => {
+                    setSelectedAddress(id);
+                    setShowNewAddress(false);
+                  }}
+                />
+              </div>
+            )}
+          </section>
+          <section className="panel-card">
+            <div className="panel-head">
+              <h2>
+                <Wallet size={19} /> 2. Payment method
+              </h2>
+            </div>
+            <div className="payment-options">
+              <label
+                className={`payment-option ${method === "cod" ? "selected" : ""}`}
+              >
+                <input
+                  type="radio"
+                  name="payment"
+                  checked={method === "cod"}
+                  onChange={() => setMethod("cod")}
+                />
+                <Truck size={19} />
+                <div>
+                  <strong>Cash on Delivery</strong>
+                  <p>Pay when your order arrives. No online charge.</p>
+                </div>
+              </label>
+              <label
+                className={`payment-option ${method === "upi" ? "selected" : ""}`}
+              >
+                <input
+                  type="radio"
+                  name="payment"
+                  checked={method === "upi"}
+                  onChange={() => setMethod("upi")}
+                />
+                <Smartphone size={19} />
+                <div>
+                  <strong>UPI (Simulated test checkout)</strong>
+                  <p>Marks the order as paid in demo mode. No money moves.</p>
+                </div>
+              </label>
+              {method === "upi" && (
+                <div className="payment-extra">
+                  <label>
+                    Demo UPI ID
+                    <input
+                      value={upiId}
+                      onChange={(e) => setUpiId(e.target.value)}
+                      placeholder="you@upi"
+                      maxLength={40}
+                    />
+                  </label>
+                </div>
+              )}
+              <label
+                className={`payment-option ${method === "card" ? "selected" : ""}`}
+              >
+                <input
+                  type="radio"
+                  name="payment"
+                  checked={method === "card"}
+                  onChange={() => setMethod("card")}
+                />
+                <CreditCard size={19} />
+                <div>
+                  <strong>Credit / Debit Card (Simulated test checkout)</strong>
+                  <p>Do not enter real card numbers. Test mode only.</p>
+                </div>
+              </label>
+              {method === "card" && (
+                <div className="payment-extra">
+                  <label>
+                    Last 4 digits (test card)
+                    <input
+                      value={cardLast4}
+                      onChange={(e) => setCardLast4(e.target.value)}
+                      placeholder="4242"
+                      inputMode="numeric"
+                      maxLength={4}
+                    />
+                  </label>
+                </div>
+              )}
+            </div>
+          </section>
+        </div>
+        <aside className="cart-summary">
+          <h2>Order Summary</h2>
+          <div className="checkout-mini-list">
+            {rows.map(({ item, p }) => (
+              <div className="checkout-mini-row" key={cartKey(item)}>
+                <img src={p.images[0]} alt={p.name} />
+                <div>
+                  <strong>{p.name}</strong>
+                  <span>
+                    Size {item.size} × {item.quantity}
+                  </span>
+                </div>
+                <span>{money(p.price * item.quantity)}</span>
+              </div>
+            ))}
+          </div>
+          <div>
+            <span>Product total</span>
+            <span>{money(total)}</span>
+          </div>
+          <div>
+            <span>Delivery</span>
+            <strong className="green">FREE</strong>
+          </div>
+          <div className="summary-total">
+            <strong>Total payable</strong>
+            <strong>{money(total)}</strong>
+          </div>
+          {error && (
+            <p className="error" role="alert">
+              {error}
+            </p>
+          )}
+          <div className="summary-note">
+            <ShieldCheck size={20} />
+            <p>
+              {method === "cod"
+                ? "Cash on Delivery selected. Sample store — no real shipment."
+                : "Simulated online payment. No real payment gateway is charged."}
+            </p>
+          </div>
+          <button
+            className="button"
+            type="button"
+            disabled={busy}
+            onClick={submitOrder}
+          >
+            {busy
+              ? "Placing order…"
+              : method === "cod"
+                ? "Place order"
+                : `Pay ${money(total)} & place order`}
+            <ArrowRight size={17} />
+          </button>
+        </aside>
+      </div>
+    </main>
+  );
+}
+function OrderStatusBadge({ status }: { status: Order["status"] }) {
+  return (
+    <span className={`order-badge order-${status}`}>
+      {status === "placed"
+        ? "Placed"
+        : status === "confirmed"
+          ? "Confirmed"
+          : "Cancelled"}
+    </span>
+  );
+}
+function OrdersPage() {
+  const { profile, orders } = useStore();
+  if (!profile) {
+    return (
+      <main className="page-width collection-page">
+        <Empty
+          icon="bag"
+          title="Your orders live here"
+          text="Log in to view your placed orders, delivery details and status updates."
+          action="Log in / Sign up"
+          to="/auth?next=/orders"
+        />
+      </main>
+    );
+  }
+  return (
+    <main className="page-width collection-page">
+      <div className="page-heading">
+        <div>
+          <h1>
+            Your orders <Package size={27} />
+          </h1>
+          <p>
+            {orders.length} {orders.length === 1 ? "order" : "orders"} · Track
+            or cancel your finds anytime.
+          </p>
+        </div>
+        <Link to="/" className="text-link">
+          <ArrowLeft size={16} />
+          Continue shopping
+        </Link>
+      </div>
+      {orders.length ? (
+        <div className="orders-list">
+          {orders.map((order) => (
+            <article className="order-card" key={order.id}>
+              <div className="order-card-head">
+                <div>
+                  <strong>{order.orderNumber}</strong>
+                  <span>Placed on {orderDate(order.createdAt)}</span>
+                </div>
+                <OrderStatusBadge status={order.status} />
+              </div>
+              <div className="order-card-body">
+                <div className="order-thumbs">
+                  {order.items.slice(0, 4).map((item) => (
+                    <img
+                      src={item.image}
+                      alt={item.productName}
+                      key={item.id}
+                    />
+                  ))}
+                  {order.items.length > 4 && (
+                    <span className="order-thumb-more">
+                      +{order.items.length - 4}
+                    </span>
+                  )}
+                </div>
+                <div className="order-meta">
+                  <div>
+                    <span>Total</span>
+                    <strong>{money(order.total)}</strong>
+                  </div>
+                  <div>
+                    <span>Payment</span>
+                    <strong>
+                      {paymentLabels[order.paymentMethod]} ·{" "}
+                      {order.paymentStatus}
+                    </strong>
+                  </div>
+                  <div>
+                    <span>Items</span>
+                    <strong>
+                      {order.items.reduce((sum, i) => sum + i.quantity, 0)}
+                    </strong>
+                  </div>
+                </div>
+                <Link
+                  className="button secondary"
+                  to={`/orders/${order.id}`}
+                >
+                  View details
+                  <ArrowRight size={15} />
+                </Link>
+              </div>
+            </article>
+          ))}
+        </div>
+      ) : (
+        <Empty
+          icon="bag"
+          title="No orders yet"
+          text="Once you place an order, it will appear here with all the details."
+          action="Start shopping"
+          to="/"
+        />
+      )}
+    </main>
+  );
+}
+function OrderDetailPage() {
+  const { id } = useParams();
+  const [params] = useSearchParams();
+  const { profile, orders, cancelOrder } = useStore();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  if (!profile) {
+    return (
+      <main className="page-width collection-page">
+        <Empty
+          icon="bag"
+          title="Log in to view this order"
+          text="Orders are private to your account."
+          action="Log in / Sign up"
+          to={`/auth?next=/orders/${id || ""}`}
+        />
+      </main>
+    );
+  }
+  const order = orders.find((o) => o.id === id);
+  if (!order) {
+    return (
+      <main className="page-width collection-page">
+        <Empty
+          icon="search"
+          title="Order not found"
+          text="We couldn't find this order in your account."
+          action="Back to orders"
+          to="/orders"
+        />
+      </main>
+    );
+  }
+  const justPlaced = params.get("placed") === "1";
+  async function handleCancel() {
+    setError("");
+    setBusy(true);
+    try {
+      await cancelOrder(order!.id);
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : "Could not cancel this order.",
+      );
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <main className="page-width collection-page">
+      {justPlaced && (
+        <div className="order-success" role="status">
+          <Check size={22} />
+          <div>
+            <strong>Order confirmed!</strong>
+            <p>
+              Your order <strong>{order.orderNumber}</strong> has been placed.
+              {order.paymentMethod === "cod"
+                ? " Pay on delivery."
+                : " Simulated payment recorded."}
+            </p>
+          </div>
+        </div>
+      )}
+      <div className="page-heading">
+        <div>
+          <h1>
+            Order {order.orderNumber}{" "}
+            <OrderStatusBadge status={order.status} />
+          </h1>
+          <p>
+            Placed on {orderDate(order.createdAt)}
+            {order.cancelledAt
+              ? ` · Cancelled on ${orderDate(order.cancelledAt)}`
+              : ""}
+          </p>
+        </div>
+        <Link to="/orders" className="text-link">
+          <ArrowLeft size={16} />
+          All orders
+        </Link>
+      </div>
+      <div className="cart-layout">
+        <div className="checkout-steps">
+          <section className="panel-card">
+            <h2>Items ({order.items.reduce((s, i) => s + i.quantity, 0)})</h2>
+            {order.items.map((item) => (
+              <div className="cart-row" key={item.id}>
+                <Link to={`/product/${item.productId}`}>
+                  <img src={item.image} alt={item.productName} />
+                </Link>
+                <div className="cart-row-info">
+                  <Link to={`/product/${item.productId}`}>
+                    <h3>{item.productName}</h3>
+                  </Link>
+                  <p>
+                    Size: <strong>{item.size}</strong> · Colour:{" "}
+                    {item.color === "Original" ? "As shown" : item.color} · Qty:{" "}
+                    <strong>{item.quantity}</strong>
+                  </p>
+                  <div className="price">{money(item.lineTotal)}</div>
+                </div>
+              </div>
+            ))}
+          </section>
+          <section className="panel-card">
+            <h2>
+              <MapPin size={18} /> Delivery address
+            </h2>
+            <p className="detail-address">
+              <strong>{order.shippingAddress.fullName}</strong>
+              <br />
+              {order.shippingAddress.line1}
+              {order.shippingAddress.line2
+                ? `, ${order.shippingAddress.line2}`
+                : ""}
+              <br />
+              {order.shippingAddress.city}, {order.shippingAddress.state} –{" "}
+              {order.shippingAddress.pincode}
+              <br />
+              Phone: {order.shippingAddress.phone}
+            </p>
+          </section>
+        </div>
+        <aside className="cart-summary">
+          <h2>Order Summary</h2>
+          <div>
+            <span>Payment method</span>
+            <strong>{paymentLabels[order.paymentMethod]}</strong>
+          </div>
+          <div>
+            <span>Payment status</span>
+            <strong className={order.paymentStatus === "paid" ? "green" : ""}>
+              {order.paymentStatus.toUpperCase()}
+            </strong>
+          </div>
+          {order.paymentRef && (
+            <div>
+              <span>Reference</span>
+              <span>{order.paymentRef}</span>
+            </div>
+          )}
+          <div>
+            <span>Product total</span>
+            <span>{money(order.subtotal)}</span>
+          </div>
+          <div>
+            <span>Delivery</span>
+            <strong className="green">
+              {order.deliveryFee === 0 ? "FREE" : money(order.deliveryFee)}
+            </strong>
+          </div>
+          <div className="summary-total">
+            <strong>Total</strong>
+            <strong>{money(order.total)}</strong>
+          </div>
+          {error && (
+            <p className="error" role="alert">
+              {error}
+            </p>
+          )}
+          {order.status !== "cancelled" && (
+            <button
+              className="button secondary"
+              type="button"
+              disabled={busy}
+              onClick={handleCancel}
+            >
+              {busy ? "Cancelling…" : "Cancel order"}
+            </button>
+          )}
+          <Link className="button" to="/">
+            Continue shopping
+            <ArrowRight size={17} />
+          </Link>
+        </aside>
+      </div>
+    </main>
+  );
+}
 function ProfilePage() {
-  const { profile, saveProfile, logout, cart, wishlist, backend, pending } =
-      useStore(),
+  const {
+      profile,
+      saveProfile,
+      logout,
+      cart,
+      wishlist,
+      orders,
+      addresses,
+      deleteAddress,
+      setDefaultAddress,
+      backend,
+      pending,
+    } = useStore(),
     navigate = useNavigate(),
-    [error, setError] = useState("");
+    [error, setError] = useState(""),
+    [addingAddress, setAddingAddress] = useState(false);
   if (!profile)
     return (
       <main className="page-width collection-page">
@@ -1220,6 +2026,10 @@ function ProfilePage() {
           <div className="avatar">{profile.name.charAt(0).toUpperCase()}</div>
           <h2>{profile.name}</h2>
           <p>{profile.email}</p>
+          <Link to="/orders">
+            <Package size={18} />
+            Your orders <span>{orders.length}</span>
+          </Link>
           <Link to="/cart">
             <ShoppingCart size={18} />
             Your cart <span>{cart.reduce((s, i) => s + i.quantity, 0)}</span>
@@ -1234,57 +2044,135 @@ function ProfilePage() {
               : "Local demo account"}
           </div>
         </aside>
-        <form className="profile-form" onSubmit={save}>
-          <h2>Personal details</h2>
-          <p>Keep your profile up to date.</p>
-          <label>
-            Full name
-            <input
-              name="name"
-              defaultValue={profile.name}
-              required
-              minLength={2}
-              maxLength={70}
-              autoComplete="name"
-            />
-          </label>
-          <label>
-            Email address
-            <input value={profile.email} readOnly type="email" />
-            <small>Your sign-in email is managed by your account.</small>
-          </label>
-          <div className="form-row">
+        <div className="profile-sections">
+          <form className="profile-form" onSubmit={save}>
+            <h2>Personal details</h2>
+            <p>Keep your profile up to date.</p>
             <label>
-              Phone number
+              Full name
               <input
-                name="phone"
-                type="tel"
-                defaultValue={profile.phone}
-                placeholder="Optional"
-                autoComplete="tel"
-                maxLength={20}
+                name="name"
+                defaultValue={profile.name}
+                required
+                minLength={2}
+                maxLength={70}
+                autoComplete="name"
               />
             </label>
             <label>
-              City
-              <input
-                name="city"
-                defaultValue={profile.city}
-                placeholder="Optional"
-                autoComplete="address-level2"
-                maxLength={80}
-              />
+              Email address
+              <input value={profile.email} readOnly type="email" />
+              <small>Your sign-in email is managed by your account.</small>
             </label>
-          </div>
-          {error && (
-            <p className="error" role="alert">
-              {error}
-            </p>
-          )}
-          <button className="button" disabled={pending}>
-            Save changes <Check size={17} />
-          </button>
-        </form>
+            <div className="form-row">
+              <label>
+                Phone number
+                <input
+                  name="phone"
+                  type="tel"
+                  defaultValue={profile.phone}
+                  placeholder="Optional"
+                  autoComplete="tel"
+                  maxLength={20}
+                />
+              </label>
+              <label>
+                City
+                <input
+                  name="city"
+                  defaultValue={profile.city}
+                  placeholder="Optional"
+                  autoComplete="address-level2"
+                  maxLength={80}
+                />
+              </label>
+            </div>
+            {error && (
+              <p className="error" role="alert">
+                {error}
+              </p>
+            )}
+            <button className="button" disabled={pending}>
+              Save changes <Check size={17} />
+            </button>
+          </form>
+          <section className="panel-card">
+            <div className="panel-head">
+              <h2>
+                <MapPin size={19} /> Saved addresses
+              </h2>
+              {!addingAddress && (
+                <button
+                  type="button"
+                  className="text-link"
+                  onClick={() => setAddingAddress(true)}
+                >
+                  <Plus size={15} /> Add address
+                </button>
+              )}
+            </div>
+            {addresses.length ? (
+              <div className="address-grid">
+                {addresses.map((addr) => (
+                  <article className="address-card" key={addr.id}>
+                    <div>
+                      <strong>
+                        {addr.fullName}
+                        {addr.isDefault && (
+                          <span className="status-pill">Default</span>
+                        )}
+                      </strong>
+                      <p>
+                        {addr.line1}
+                        {addr.line2 ? `, ${addr.line2}` : ""}
+                      </p>
+                      <p>
+                        {addr.city}, {addr.state} – {addr.pincode}
+                      </p>
+                      <p className="muted-meta">Phone: {addr.phone}</p>
+                    </div>
+                    <div className="address-card-actions">
+                      {!addr.isDefault && (
+                        <button
+                          type="button"
+                          className="text-link"
+                          onClick={() => void setDefaultAddress(addr.id)}
+                        >
+                          Set default
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        className="remove-button"
+                        aria-label={`Remove address for ${addr.fullName}`}
+                        onClick={() => void deleteAddress(addr.id)}
+                      >
+                        <Trash2 size={16} />
+                      </button>
+                    </div>
+                  </article>
+                ))}
+              </div>
+            ) : (
+              !addingAddress && (
+                <p className="muted-meta">
+                  No saved addresses yet. Add one for faster checkout.
+                </p>
+              )
+            )}
+            {addingAddress && (
+              <div className="new-address-box">
+                <AddressForm
+                  defaultName={profile.name}
+                  defaultPhone={profile.phone}
+                  defaultCity={profile.city}
+                  onCancel={() => setAddingAddress(false)}
+                  onSaved={() => setAddingAddress(false)}
+                />
+              </div>
+            )}
+          </section>
+        </div>
       </div>
     </main>
   );
@@ -1327,6 +2215,9 @@ function Shell() {
             <Route path="/product/:id" element={<ProductPage />} />
             <Route path="/wishlist" element={<WishlistPage />} />
             <Route path="/cart" element={<CartPage />} />
+            <Route path="/checkout" element={<CheckoutPage />} />
+            <Route path="/orders" element={<OrdersPage />} />
+            <Route path="/orders/:id" element={<OrderDetailPage />} />
             <Route path="/auth" element={<AuthPage />} />
             <Route path="/auth/callback" element={<AuthPage />} />
             <Route path="/profile" element={<ProfilePage />} />
