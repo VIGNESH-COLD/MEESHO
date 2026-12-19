@@ -45,11 +45,24 @@ export type AdminProduct = {
   active: boolean;
   variants: Array<{ id: string; size: string; color: string; stock: number }>;
 };
+export type AdminUser = {
+  id: string;
+  name: string;
+  email: string;
+  phone: string;
+  city: string;
+  isAdmin: boolean;
+  orderCount: number;
+  totalSpent: number;
+  shopSlug: string | null;
+  createdAt: string;
+};
 export type AdminDashboard = {
   kpis: { revenue: number; orders: number; products: number; users: number };
   orders: AdminOrder[];
   coupons: AdminCoupon[];
   products: AdminProduct[];
+  users: AdminUser[];
 };
 export type Address = {
   id: string;
@@ -227,6 +240,7 @@ export type Store = {
   }) => Promise<void>;
   adminDeleteProduct: (productId: string) => Promise<void>;
   adminUpsertCoupon: (input: AdminCoupon) => Promise<void>;
+  adminSetUserAdmin: (userId: string, isAdmin: boolean) => Promise<void>;
   requestPasswordReset: (email: string) => Promise<void>;
   updatePassword: (password: string) => Promise<void>;
   signup: (

@@ -9,7 +9,7 @@ test("Postgres migrations enforce account isolation, stock limits and idempotent
     bob = "22222222-2222-4222-8222-222222222222";
   try {
     await db.exec(`create role anon;create role authenticated;create schema auth;create schema storage;
-      create table auth.users(id uuid primary key,raw_user_meta_data jsonb default '{}');
+      create table auth.users(id uuid primary key,email text default '',raw_user_meta_data jsonb default '{}');
       create function auth.uid() returns uuid language sql stable as $$select nullif(current_setting('request.jwt.claim.sub',true),'')::uuid$$;
       grant usage on schema public,auth,storage to anon,authenticated;grant execute on function auth.uid() to anon,authenticated;
       create table storage.buckets(id text primary key,name text,public boolean);
@@ -21,6 +21,7 @@ test("Postgres migrations enforce account isolation, stock limits and idempotent
       "004_reviews_and_coupons.sql",
       "005_reseller_mode.sql",
       "006_admin_and_catalog.sql",
+      "007_admin_users.sql",
     ])
       await db.exec(
         await fs.readFile(
@@ -410,6 +411,19 @@ test("Postgres migrations enforce account isolation, stock limits and idempotent
     ).rows[0].d;
     assert.equal(adminDash.kpis.products, 33);
     assert.ok(adminDash.coupons.length >= 3);
+    assert.equal(adminDash.users.length, 2);
+    await assert.rejects(
+      as(alice, (tx) =>
+        tx.query("select public.admin_set_user_admin($1, false)", [alice]),
+      ),
+      /own admin access/i,
+    );
+    await as(alice, (tx) =>
+      tx.query("select public.admin_set_user_admin($1, true)", [bob]),
+    );
+    await as(alice, (tx) =>
+      tx.query("select public.admin_set_user_admin($1, false)", [bob]),
+    );
   } finally {
     await db.close();
   }

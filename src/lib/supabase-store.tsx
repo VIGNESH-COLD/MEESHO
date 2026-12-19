@@ -846,6 +846,14 @@ export function SupabaseStoreProvider({ children }: { children: ReactNode }) {
       if (error) throw new Error(error.message);
       toast(`Coupon ${input.code.toUpperCase()} saved`);
     },
+    async adminSetUserAdmin(userId, isAdmin) {
+      const { error } = await db.rpc("admin_set_user_admin", {
+        p_user_id: userId,
+        p_is_admin: isAdmin,
+      });
+      if (error) throw new Error(error.message);
+      toast(isAdmin ? "User promoted to admin" : "Admin access removed");
+    },
     async requestPasswordReset(email) {
       const { error } = await db.auth.resetPasswordForEmail(
         email.trim().toLowerCase(),

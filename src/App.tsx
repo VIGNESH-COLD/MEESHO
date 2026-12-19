@@ -3268,8 +3268,11 @@ function AdminPage() {
     adminUpsertProduct,
     adminDeleteProduct,
     adminUpsertCoupon,
+    adminSetUserAdmin,
   } = useStore();
-  const [tab, setTab] = useState<"orders" | "products" | "coupons">("orders");
+  const [tab, setTab] = useState<"orders" | "products" | "coupons" | "users">(
+    "orders",
+  );
   const [dashboard, setDashboard] = useState<AdminDashboard | null>(null);
   const [loaded, setLoaded] = useState(false);
   const [error, setError] = useState("");
@@ -3453,6 +3456,12 @@ function AdminPage() {
           onClick={() => setTab("coupons")}
         >
           Coupons ({dashboard.coupons.length})
+        </button>
+        <button
+          className={tab === "users" ? "active" : ""}
+          onClick={() => setTab("users")}
+        >
+          Users ({dashboard.users.length})
         </button>
       </div>
       {tab === "orders" && (
@@ -3736,6 +3745,55 @@ function AdminPage() {
             </div>
           </section>
         </div>
+      )}
+      {tab === "users" && (
+        <section className="panel-card">
+          {dashboard.users.length ? (
+            <div className="admin-list">
+              {dashboard.users.map((u) => (
+                <div className="admin-row" key={u.id}>
+                  <div>
+                    <strong>{u.name}</strong>{" "}
+                    {u.isAdmin && <span className="status-pill">Admin</span>}
+                    <div className="muted-meta">
+                      {u.email}
+                      {u.phone ? ` · ${u.phone}` : ""}
+                      {u.city ? ` · ${u.city}` : ""}
+                    </div>
+                    <div className="muted-meta">
+                      Joined {orderDate(u.createdAt)} · {u.orderCount}{" "}
+                      {u.orderCount === 1 ? "order" : "orders"} · Spent{" "}
+                      {money(u.totalSpent)}
+                      {u.shopSlug && (
+                        <>
+                          {" "}
+                          · Shop:{" "}
+                          <Link to={`/shop/${u.shopSlug}`}>{u.shopSlug}</Link>
+                        </>
+                      )}
+                    </div>
+                  </div>
+                  {u.id !== profile.id ? (
+                    <button
+                      type="button"
+                      className="button secondary"
+                      onClick={async () => {
+                        await adminSetUserAdmin(u.id, !u.isAdmin);
+                        await refresh();
+                      }}
+                    >
+                      {u.isAdmin ? "Remove Admin" : "Make Admin"}
+                    </button>
+                  ) : (
+                    <span className="muted-meta">You</span>
+                  )}
+                </div>
+              ))}
+            </div>
+          ) : (
+            <p className="muted-meta">No registered users yet.</p>
+          )}
+        </section>
       )}
     </main>
   );

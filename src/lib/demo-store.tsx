@@ -756,6 +756,24 @@ export function DemoStoreProvider({ children }: { children: ReactNode }) {
             stock: p.stock,
           })),
         })),
+        users: data.accounts.map((a) => {
+          const userOrders = (data.orders[a.id] || []).filter(
+            (o) => o.status !== "cancelled",
+          );
+          const shop = data.shops.find((s) => s.ownerId === a.id);
+          return {
+            id: a.id,
+            name: a.name,
+            email: a.email,
+            phone: a.phone,
+            city: a.city,
+            isAdmin: a.id === profile?.id,
+            orderCount: userOrders.length,
+            totalSpent: userOrders.reduce((s, o) => s + o.total, 0),
+            shopSlug: shop?.slug || null,
+            createdAt: new Date().toISOString(),
+          };
+        }),
       };
     },
     async adminUpdateOrderStatus(orderId, status) {
@@ -778,6 +796,9 @@ export function DemoStoreProvider({ children }: { children: ReactNode }) {
     },
     async adminUpsertCoupon() {
       toast("Coupon edits persist when connected to Supabase.");
+    },
+    async adminSetUserAdmin() {
+      toast("Role edits persist when connected to Supabase.");
     },
     async getReviews(productId) {
       return (data.reviews || [])
