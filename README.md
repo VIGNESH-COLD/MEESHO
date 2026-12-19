@@ -42,6 +42,27 @@ flowchart LR
 | **Seller / Supplier** | `/seller` | Register supplier profile, upload product images to `product-images/sellers/<uid>/`, submit listings (`pending` until admin approves), view seller-scoped orders & base-price payouts |
 | **Admin** | `/admin` | Manage orders, catalog products, coupons, approve/reject seller listings, view all **Sellers**, **Resellers**, and **Customers** (with role filters), toggle admin access (cannot create reseller shops) |
 
+### All routes
+
+| Path | Page / Component | Access | Purpose |
+| --- | --- | --- | --- |
+| `/` | `Catalog` | Public | Home storefront, 33 products, search, category/price/rating/size filters, sorting, `Discover more` |
+| `/product/:id` | `ProductPage` | Public | Product gallery, description, specs, size & stock selection, reviews |
+| `/cart` | `CartPage` | Public | Cart items, quantity steppers, save for later, totals |
+| `/wishlist` | `WishlistPage` | Public | Saved products and quick move to cart |
+| `/shop/:slug` | `ResellerShopPage` | Public | Branded reseller storefront showing customer price only (demo: `/shop/priya-styles`) |
+| `/auth` | `AuthPage` | Public | Login, signup, and forgot-password request |
+| `/auth/callback` | `AuthPage` | Public | Email confirmation redirect callback |
+| `/auth/reset` | `ResetPasswordPage` | Recovery link | Set a new password from a Supabase reset email |
+| `/profile` | `ProfilePage` | Signed-in | Edit profile details, quick links to orders/cart/wishlist/seller/admin or reseller |
+| `/checkout` | `CheckoutPage` | Signed-in | Saved address selector/form, coupon code, COD / UPI / Card (or Razorpay) |
+| `/orders` | `OrdersPage` | Signed-in | Order history list |
+| `/orders/:id` | `OrderDetailPage` | Signed-in | Order details, tracking timeline, cancel & stock restore |
+| `/reseller` | `ResellerDashboardPage` | Customer (non-admin) | Create/manage reseller shop, edit margins, share link, track views/orders/profit |
+| `/seller` | `SellerPortalPage` | Signed-in | Supplier onboarding, image upload, product listings, seller-scoped orders & payouts |
+| `/admin` | `AdminPage` | Admin (`is_admin`) | Orders, products, seller listing approvals, coupons, **Sellers**, **Resellers**, and **Users** |
+| `*` | Not-found `Empty` | Public | Friendly 404 fallback linking back to `/` |
+
 ### Database tables (15)
 
 - **Catalog & Reviews:** `products` (includes `seller_id`, `approval_status`, `rejection_reason`, full-text `search_document`), `product_variants` (size/color/stock), `product_reviews`.
