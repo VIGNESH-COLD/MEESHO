@@ -30,6 +30,8 @@ import {
   type PublicResellerShop,
   type ResellerDashboard,
   type Review,
+  type SellerApprovalStatus,
+  type SellerDashboard,
   type Store,
 } from "./store-context";
 
@@ -853,6 +855,92 @@ export function SupabaseStoreProvider({ children }: { children: ReactNode }) {
       });
       if (error) throw new Error(error.message);
       toast(isAdmin ? "User promoted to admin" : "Admin access removed");
+    },
+    async adminReviewProduct(productId, decision, reason = "") {
+      const { error } = await db.rpc("admin_review_product", {
+        p_product_id: productId,
+        p_decision: decision,
+        p_reason: reason,
+      });
+      if (error) throw new Error(error.message);
+      void catalog.refetch();
+      toast(
+        decision === "approved"
+          ? "Seller listing approved & live"
+          : "Seller listing rejected",
+      );
+    },
+    async getSellerDashboard(): Promise<SellerDashboard | null> {
+      const { data, error } = await db.rpc("seller_get_dashboard");
+      if (error) throw new Error(error.message);
+      return (data as SellerDashboard | null) || null;
+    },
+    async registerSellerStore(input) {
+      const { error } = await db.rpc("seller_register_store", {
+        p_store_name: input.storeName,
+        p_slug: input.slug,
+        p_business_phone: input.businessPhone,
+        p_pickup_city: input.pickupCity,
+        p_gst_number: input.gstNumber,
+        p_bio: input.bio,
+      });
+      if (error) throw new Error(error.message);
+      toast("Seller store saved");
+    },
+    async uploadSellerImage(file) {
+      const user = userRef.current;
+      if (!user) throw new Error("Please log in to upload product images.");
+      if (!["image/jpeg", "image/png", "image/webp"].includes(file.type))
+        throw new Error("Upload a JPG, PNG, or WebP image.");
+      if (file.size > 3 * 1024 * 1024)
+        throw new Error("Image must be 3 MB or smaller.");
+      const ext =
+        file.type === "image/png"
+          ? "png"
+          : file.type === "image/webp"
+            ? "webp"
+            : "jpg";
+      const path = `sellers/${user.id}/${crypto.randomUUID()}.${ext}`;
+      const { error } = await db.storage
+        .from("product-images")
+        .upload(path, file, { contentType: file.type, upsert: false });
+      if (error) throw new Error(error.message);
+      const { data } = db.storage.from("product-images").getPublicUrl(path);
+      return data.publicUrl;
+    },
+    async sellerUpsertProduct(input) {
+      const { data, error } = await db.rpc("seller_upsert_product", {
+        p_id: input.id || "",
+        p_name: input.name,
+        p_category: input.category,
+        p_description: input.description,
+        p_material: input.material,
+        p_price: Math.round(input.price),
+        p_image: input.image,
+        p_stock: Math.round(input.stock),
+        p_sizes: input.sizes,
+      });
+      if (error) throw new Error(error.message);
+      const result = data as {
+        id: string;
+        approvalStatus: SellerApprovalStatus;
+        active: boolean;
+      };
+      if (result.active) void catalog.refetch();
+      toast(
+        result.approvalStatus === "pending"
+          ? "Listing submitted for admin approval"
+          : "Listing updated",
+      );
+      return result;
+    },
+    async sellerDeleteProduct(productId) {
+      const { error } = await db.rpc("seller_delete_product", {
+        p_id: productId,
+      });
+      if (error) throw new Error(error.message);
+      void catalog.refetch();
+      toast("Listing paused");
     },
     async requestPasswordReset(email) {
       const { error } = await db.auth.resetPasswordForEmail(

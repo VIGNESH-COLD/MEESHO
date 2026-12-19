@@ -2746,3 +2746,68 @@ footer > div > a:not(.logo) {
   border-radius: 5px;
   border: 1px solid var(--border);
 }
+
+.kpi-grid-5 {
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+}
+.seller-upload-row {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  flex-wrap: wrap;
+}
+.seller-img-preview {
+  width: 72px;
+  height: 84px;
+  object-fit: cover;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: #f8f6f7;
+  flex-shrink: 0;
+}
+.seller-upload-controls {
+  flex: 1;
+  min-width: 220px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.seller-upload-controls input[type="text"],
+.seller-upload-controls input:not([type="file"]) {
+  border: 1px solid #cfc9d4;
+  border-radius: 5px;
+  padding: 9px 12px;
+  font-size: 13px;
+}
+.seller-file-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  width: fit-content;
+  cursor: pointer;
+}
+.seller-file-btn input[type="file"] {
+  display: none;
+}
+.seller-order-meta {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.status-pending {
+  background: #fff4df;
+  color: #8a5600;
+}
+.status-approved {
+  background: #e6f6ee;
+  color: #15623d;
+}
+.status-rejected {
+  background: #fdecef;
+  color: #9e2144;
+}
+@media (max-width: 900px) {
+  .kpi-grid-5 {
+    grid-template-columns: repeat(2, 1fr);
+  }
+}

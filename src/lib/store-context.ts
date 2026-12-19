@@ -32,6 +32,69 @@ export type AdminCoupon = {
   maxDiscount: number | null;
   active: boolean;
 };
+export type SellerApprovalStatus = "pending" | "approved" | "rejected";
+export type SellerProduct = {
+  id: string;
+  name: string;
+  category: string;
+  description: string;
+  material: string;
+  price: number;
+  images: string[];
+  active: boolean;
+  approvalStatus: SellerApprovalStatus;
+  rejectionReason: string;
+  sizes: string[];
+  stock: number;
+  variants: Array<{ id: string; size: string; color: string; stock: number }>;
+  createdAt: string;
+};
+export type SellerOrderItem = {
+  id: string;
+  orderId: string;
+  orderNumber: string;
+  orderStatus: OrderStatus;
+  productId: string;
+  productName: string;
+  size: string;
+  quantity: number;
+  unitPrice: number;
+  sellerEarning: number;
+  city: string;
+  createdAt: string;
+};
+export type SellerDashboard = {
+  id: string;
+  storeName: string;
+  slug: string;
+  businessPhone: string;
+  pickupCity: string;
+  gstNumber: string;
+  bio: string;
+  status: "pending" | "approved" | "suspended";
+  kpis: {
+    liveProducts: number;
+    pendingApprovals: number;
+    unitsSold: number;
+    pendingPayout: number;
+    settledPayout: number;
+  };
+  products: SellerProduct[];
+  orders: SellerOrderItem[];
+};
+export type AdminSeller = {
+  id: string;
+  storeName: string;
+  slug: string;
+  ownerEmail: string;
+  pickupCity: string;
+  status: "pending" | "approved" | "suspended";
+  productCount: number;
+  liveCount: number;
+  pendingCount: number;
+  totalSales: number;
+  createdAt: string;
+};
 export type AdminProduct = {
   id: string;
   name: string;
@@ -43,6 +106,10 @@ export type AdminProduct = {
   rating: number;
   reviews: number;
   active: boolean;
+  sellerId?: string | null;
+  sellerName?: string | null;
+  approvalStatus?: SellerApprovalStatus;
+  rejectionReason?: string;
   variants: Array<{ id: string; size: string; color: string; stock: number }>;
 };
 export type AdminUser = {
@@ -58,11 +125,18 @@ export type AdminUser = {
   createdAt: string;
 };
 export type AdminDashboard = {
-  kpis: { revenue: number; orders: number; products: number; users: number };
+  kpis: {
+    revenue: number;
+    orders: number;
+    products: number;
+    pendingProducts?: number;
+    users: number;
+  };
   orders: AdminOrder[];
   coupons: AdminCoupon[];
   products: AdminProduct[];
   users: AdminUser[];
+  sellers?: AdminSeller[];
 };
 export type Address = {
   id: string;
@@ -241,6 +315,33 @@ export type Store = {
   adminDeleteProduct: (productId: string) => Promise<void>;
   adminUpsertCoupon: (input: AdminCoupon) => Promise<void>;
   adminSetUserAdmin: (userId: string, isAdmin: boolean) => Promise<void>;
+  adminReviewProduct: (
+    productId: string,
+    decision: "approved" | "rejected",
+    reason?: string,
+  ) => Promise<void>;
+  getSellerDashboard: () => Promise<SellerDashboard | null>;
+  registerSellerStore: (input: {
+    storeName: string;
+    slug: string;
+    businessPhone: string;
+    pickupCity: string;
+    gstNumber: string;
+    bio: string;
+  }) => Promise<void>;
+  uploadSellerImage: (file: File) => Promise<string>;
+  sellerUpsertProduct: (input: {
+    id?: string;
+    name: string;
+    category: string;
+    description: string;
+    material: string;
+    price: number;
+    image: string;
+    stock: number;
+    sizes: string[];
+  }) => Promise<{ id: string; approvalStatus: SellerApprovalStatus; active: boolean }>;
+  sellerDeleteProduct: (productId: string) => Promise<void>;
   requestPasswordReset: (email: string) => Promise<void>;
   updatePassword: (password: string) => Promise<void>;
   signup: (

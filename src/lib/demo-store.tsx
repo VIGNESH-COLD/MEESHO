@@ -11,6 +11,8 @@ import {
   type ResellerDashboard,
   type ResellerOrder,
   type Review,
+  type SellerDashboard,
+  type SellerProduct,
   type Store,
 } from "./store-context";
 import { cartKey, findProduct, products, type CartItem } from "./catalog";
@@ -107,6 +109,19 @@ const SEED_DEMO_SHOP: StoredShop = {
     })),
   orders: [],
 };
+type StoredSeller = {
+  id: string;
+  userId: string;
+  storeName: string;
+  slug: string;
+  businessPhone: string;
+  pickupCity: string;
+  gstNumber: string;
+  bio: string;
+  status: "pending" | "approved" | "suspended";
+  createdAt: string;
+};
+type StoredSellerProduct = SellerProduct & { sellerId: string };
 type Account = Profile & { salt: string; hash: string };
 type Data = {
   version: 1;
@@ -118,6 +133,8 @@ type Data = {
   orders: Record<string, Order[]>;
   reviews: Review[];
   shops: StoredShop[];
+  sellers: StoredSeller[];
+  sellerProducts: StoredSellerProduct[];
 };
 const blank: Data = {
   version: 1,
@@ -129,6 +146,8 @@ const blank: Data = {
   orders: {},
   reviews: [],
   shops: [SEED_DEMO_SHOP],
+  sellers: [],
+  sellerProducts: [],
 };
 function read(): Data {
   try {
@@ -148,6 +167,10 @@ function read(): Data {
           Array.isArray(value.shops) && value.shops.length
             ? value.shops
             : [SEED_DEMO_SHOP],
+        sellers: Array.isArray(value.sellers) ? value.sellers : [],
+        sellerProducts: Array.isArray(value.sellerProducts)
+          ? value.sellerProducts
+          : [],
       };
   } catch {
     /* A new session can recover from a corrupt or unavailable store. */
@@ -711,7 +734,14 @@ export function DemoStoreProvider({ children }: { children: ReactNode }) {
             .filter((o) => o.status !== "cancelled")
             .reduce((sum, o) => sum + o.total, 0),
           orders: allOrders.filter((o) => o.status !== "cancelled").length,
-          products: products.length,
+          products:
+            products.length +
+            data.sellerProducts.filter(
+              (p) => p.approvalStatus === "approved" && p.active,
+            ).length,
+          pendingProducts: data.sellerProducts.filter(
+            (p) => p.approvalStatus === "pending",
+          ).length,
           users: data.accounts.length,
         },
         orders: allOrders.map((o) => ({
@@ -738,24 +768,65 @@ export function DemoStoreProvider({ children }: { children: ReactNode }) {
           maxDiscount: c.maxDiscount ?? null,
           active: true,
         })),
-        products: products.map((p) => ({
-          id: p.id,
-          name: p.name,
-          category: p.category,
-          description: p.description,
-          material: p.material,
-          price: p.price,
-          images: p.images,
-          rating: p.rating,
-          reviews: p.reviews,
-          active: true,
-          variants: (p.sizes || ["Free Size"]).map((s) => ({
-            id: `${p.id}-${s}`,
-            size: s,
-            color: "Original",
-            stock: p.stock,
+        products: [
+          ...data.sellerProducts.map((sp) => ({
+            id: sp.id,
+            name: sp.name,
+            category: sp.category,
+            description: sp.description,
+            material: sp.material,
+            price: sp.price,
+            images: sp.images,
+            rating: 0,
+            reviews: 0,
+            active: sp.active,
+            sellerId: sp.sellerId,
+            sellerName:
+              data.sellers.find((s) => s.id === sp.sellerId)?.storeName || null,
+            approvalStatus: sp.approvalStatus,
+            rejectionReason: sp.rejectionReason,
+            variants: sp.variants,
           })),
-        })),
+          ...products.map((p) => ({
+            id: p.id,
+            name: p.name,
+            category: p.category,
+            description: p.description,
+            material: p.material,
+            price: p.price,
+            images: p.images,
+            rating: p.rating,
+            reviews: p.reviews,
+            active: true,
+            approvalStatus: "approved" as const,
+            variants: (p.sizes || ["Free Size"]).map((s) => ({
+              id: `${p.id}-${s}`,
+              size: s,
+              color: "Original",
+              stock: p.stock,
+            })),
+          })),
+        ],
+        sellers: data.sellers.map((s) => {
+          const own = data.sellerProducts.filter((sp) => sp.sellerId === s.id);
+          return {
+            id: s.id,
+            storeName: s.storeName,
+            slug: s.slug,
+            ownerEmail:
+              data.accounts.find((a) => a.id === s.userId)?.email || "",
+            pickupCity: s.pickupCity,
+            status: s.status,
+            productCount: own.length,
+            liveCount: own.filter(
+              (p) => p.approvalStatus === "approved" && p.active,
+            ).length,
+            pendingCount: own.filter((p) => p.approvalStatus === "pending")
+              .length,
+            totalSales: 0,
+            createdAt: s.createdAt,
+          };
+        }),
         users: data.accounts.map((a) => {
           const userOrders = (data.orders[a.id] || []).filter(
             (o) => o.status !== "cancelled",
@@ -799,6 +870,179 @@ export function DemoStoreProvider({ children }: { children: ReactNode }) {
     },
     async adminSetUserAdmin() {
       toast("Role edits persist when connected to Supabase.");
+    },
+    async adminReviewProduct(productId, decision, reason = "") {
+      commit((p) => ({
+        ...p,
+        sellerProducts: p.sellerProducts.map((sp) =>
+          sp.id === productId
+            ? {
+                ...sp,
+                approvalStatus: decision,
+                active: decision === "approved",
+                rejectionReason: decision === "rejected" ? reason.trim() : "",
+              }
+            : sp,
+        ),
+      }));
+      toast(
+        decision === "approved" ? "Listing approved" : "Listing rejected",
+      );
+    },
+    async getSellerDashboard(): Promise<SellerDashboard | null> {
+      if (!profile) return null;
+      const seller = data.sellers.find((s) => s.userId === profile.id);
+      if (!seller) return null;
+      const own = data.sellerProducts.filter((sp) => sp.sellerId === seller.id);
+      return {
+        id: seller.id,
+        storeName: seller.storeName,
+        slug: seller.slug,
+        businessPhone: seller.businessPhone,
+        pickupCity: seller.pickupCity,
+        gstNumber: seller.gstNumber,
+        bio: seller.bio,
+        status: seller.status,
+        kpis: {
+          liveProducts: own.filter(
+            (p) => p.approvalStatus === "approved" && p.active,
+          ).length,
+          pendingApprovals: own.filter((p) => p.approvalStatus === "pending")
+            .length,
+          unitsSold: 0,
+          pendingPayout: 0,
+          settledPayout: 0,
+        },
+        products: own,
+        orders: [],
+      };
+    },
+    async registerSellerStore(input) {
+      if (!profile) throw new Error("Please log in to register as a seller.");
+      const cleanName = input.storeName.trim();
+      const cleanSlug = input.slug.trim().toLowerCase();
+      if (cleanName.length < 2 || cleanName.length > 70)
+        throw new Error("Store name must be 2–70 characters.");
+      if (!/^[a-z0-9][a-z0-9-]{1,48}[a-z0-9]$/.test(cleanSlug))
+        throw new Error(
+          "Store link must be 3–50 lowercase letters, numbers, or hyphens.",
+        );
+      if (
+        data.sellers.some(
+          (s) => s.slug === cleanSlug && s.userId !== profile.id,
+        )
+      )
+        throw new Error("That store link is already taken. Try another one.");
+      commit((p) => {
+        const exists = p.sellers.find((s) => s.userId === profile.id);
+        if (exists) {
+          return {
+            ...p,
+            sellers: p.sellers.map((s) =>
+              s.userId === profile.id
+                ? {
+                    ...s,
+                    storeName: cleanName,
+                    slug: cleanSlug,
+                    businessPhone: input.businessPhone.trim(),
+                    pickupCity: input.pickupCity.trim(),
+                    gstNumber: input.gstNumber.trim().toUpperCase(),
+                    bio: input.bio.trim(),
+                  }
+                : s,
+            ),
+          };
+        }
+        return {
+          ...p,
+          sellers: [
+            ...p.sellers,
+            {
+              id: crypto.randomUUID(),
+              userId: profile.id,
+              storeName: cleanName,
+              slug: cleanSlug,
+              businessPhone: input.businessPhone.trim(),
+              pickupCity: input.pickupCity.trim(),
+              gstNumber: input.gstNumber.trim().toUpperCase(),
+              bio: input.bio.trim(),
+              status: "approved",
+              createdAt: new Date().toISOString(),
+            },
+          ],
+        };
+      });
+      toast("Seller store saved");
+    },
+    async uploadSellerImage(file) {
+      if (!["image/jpeg", "image/png", "image/webp"].includes(file.type))
+        throw new Error("Upload a JPG, PNG, or WebP image.");
+      if (file.size > 3 * 1024 * 1024)
+        throw new Error("Image must be 3 MB or smaller.");
+      return await new Promise<string>((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(String(reader.result || ""));
+        reader.onerror = () => reject(new Error("Could not read image file."));
+        reader.readAsDataURL(file);
+      });
+    },
+    async sellerUpsertProduct(input) {
+      if (!profile) throw new Error("Please log in to list products.");
+      const seller = data.sellers.find((s) => s.userId === profile.id);
+      if (!seller) throw new Error("Complete seller onboarding first.");
+      const sizes = input.sizes.length ? input.sizes : ["Free Size"];
+      const existing = input.id
+        ? data.sellerProducts.find(
+            (sp) => sp.id === input.id && sp.sellerId === seller.id,
+          )
+        : undefined;
+      const id = existing?.id || `slr-${crypto.randomUUID().slice(0, 8)}`;
+      const approvalStatus =
+        existing?.approvalStatus === "approved" ? "approved" : "pending";
+      const active = existing ? existing.approvalStatus === "approved" && existing.active : false;
+      const next: StoredSellerProduct = {
+        id,
+        sellerId: seller.id,
+        name: input.name.trim(),
+        category: input.category,
+        description: input.description.trim(),
+        material: input.material.trim() || "See product description",
+        price: Math.round(input.price),
+        images: [input.image.trim() || "/assets/category-0.webp"],
+        active,
+        approvalStatus,
+        rejectionReason: "",
+        sizes,
+        stock: Math.round(input.stock) * sizes.length,
+        variants: sizes.map((size) => ({
+          id: `${id}-${size}`,
+          size,
+          color: "Original",
+          stock: Math.round(input.stock),
+        })),
+        createdAt: existing?.createdAt || new Date().toISOString(),
+      };
+      commit((p) => ({
+        ...p,
+        sellerProducts: existing
+          ? p.sellerProducts.map((sp) => (sp.id === id ? next : sp))
+          : [next, ...p.sellerProducts],
+      }));
+      toast(
+        approvalStatus === "pending"
+          ? "Submitted for admin approval"
+          : "Listing updated",
+      );
+      return { id, approvalStatus, active };
+    },
+    async sellerDeleteProduct(productId) {
+      commit((p) => ({
+        ...p,
+        sellerProducts: p.sellerProducts.map((sp) =>
+          sp.id === productId ? { ...sp, active: false } : sp,
+        ),
+      }));
+      toast("Listing paused");
     },
     async getReviews(productId) {
       return (data.reviews || [])

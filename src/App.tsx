@@ -43,6 +43,7 @@ import {
   Trash2,
   TrendingUp,
   Truck,
+  Upload,
   UserRound,
   Wallet,
   X,
@@ -67,6 +68,8 @@ import {
   type PublicResellerShop,
   type ResellerDashboard,
   type Review,
+  type SellerDashboard,
+  type SellerProduct,
 } from "./lib/store-context";
 import { isRazorpayEnabled, payWithRazorpay } from "./lib/razorpay";
 import { createContext, useContext } from "react";
@@ -203,6 +206,7 @@ function Footer() {
       <div>
         <strong>Make yourself at home</strong>
         <Link to="/">Explore products</Link>
+        <Link to="/seller">Become a Seller (Supplier Portal)</Link>
         <Link to="/reseller">Reseller dashboard</Link>
         <Link to="/shop/priya-styles">Demo shop: Priya Styles</Link>
         <Link to="/admin">Admin console</Link>
@@ -2440,6 +2444,14 @@ function ProfilePage() {
             <Heart size={18} />
             Your wishlist <span>{wishlist.length}</span>
           </Link>
+          <Link to="/seller">
+            <StoreIcon size={18} />
+            Seller portal
+          </Link>
+          <Link to="/reseller">
+            <TrendingUp size={18} />
+            Reseller shop
+          </Link>
           <div className="demo-note">
             {backend === "supabase"
               ? "Connected account"
@@ -3259,6 +3271,607 @@ function ResellerShopPage() {
     </main>
   );
 }
+function SellerPortalPage() {
+  const {
+    profile,
+    backend,
+    getSellerDashboard,
+    registerSellerStore,
+    uploadSellerImage,
+    sellerUpsertProduct,
+    sellerDeleteProduct,
+    toast,
+  } = useStore();
+  const [dashboard, setDashboard] = useState<SellerDashboard | null>(null);
+  const [loaded, setLoaded] = useState(false);
+  const [tab, setTab] = useState<"listings" | "orders" | "store">("listings");
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [uploading, setUploading] = useState(false);
+
+  const [storeName, setStoreName] = useState("");
+  const [slug, setSlug] = useState("");
+  const [businessPhone, setBusinessPhone] = useState("");
+  const [pickupCity, setPickupCity] = useState("");
+  const [gstNumber, setGstNumber] = useState("");
+  const [bio, setBio] = useState("");
+
+  const [editingId, setEditingId] = useState("");
+  const [prodName, setProdName] = useState("");
+  const [prodCategory, setProdCategory] = useState(
+    categories[0]?.name || "Ethnic Wear",
+  );
+  const [prodPrice, setProdPrice] = useState(299);
+  const [prodStock, setProdStock] = useState(15);
+  const [prodSizes, setProdSizes] = useState("Free Size");
+  const [prodMaterial, setProdMaterial] = useState("");
+  const [prodDesc, setProdDesc] = useState("");
+  const [prodImage, setProdImage] = useState("/assets/category-0.webp");
+
+  function hydrateStore(data: SellerDashboard | null) {
+    setDashboard(data);
+    if (data) {
+      setStoreName(data.storeName);
+      setSlug(data.slug);
+      setBusinessPhone(data.businessPhone);
+      setPickupCity(data.pickupCity);
+      setGstNumber(data.gstNumber);
+      setBio(data.bio);
+    }
+  }
+  async function refresh() {
+    try {
+      const data = await getSellerDashboard();
+      hydrateStore(data);
+      setError("");
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : "Could not load seller portal.",
+      );
+    } finally {
+      setLoaded(true);
+    }
+  }
+  useEffect(() => {
+    if (!profile) return;
+    let active = true;
+    void getSellerDashboard()
+      .then((data) => {
+        if (!active) return;
+        hydrateStore(data);
+        setError("");
+        setLoaded(true);
+      })
+      .catch((err) => {
+        if (!active) return;
+        setError(
+          err instanceof Error ? err.message : "Could not load seller portal.",
+        );
+        setLoaded(true);
+      });
+    return () => {
+      active = false;
+    };
+  }, [profile, getSellerDashboard]);
+
+  if (!profile) {
+    return (
+      <main className="page-width collection-page">
+        <Empty
+          icon="bag"
+          title="Sell your products on Meesho"
+          text="Create a supplier account to list your own products, upload photos, track orders, and monitor payouts."
+          action="Log in / Sign up"
+          to="/auth?next=/seller"
+        />
+      </main>
+    );
+  }
+  if (!loaded) {
+    return (
+      <main className="page-width collection-page">
+        <div className="empty-state" role="status">
+          Loading seller portal…
+        </div>
+      </main>
+    );
+  }
+
+  async function saveStore(e: FormEvent) {
+    e.preventDefault();
+    setBusy(true);
+    setError("");
+    try {
+      await registerSellerStore({
+        storeName,
+        slug,
+        businessPhone,
+        pickupCity,
+        gstNumber,
+        bio,
+      });
+      await refresh();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not save store.");
+    } finally {
+      setBusy(false);
+    }
+  }
+  async function handleImagePick(file: File | undefined) {
+    if (!file) return;
+    setUploading(true);
+    setError("");
+    try {
+      const url = await uploadSellerImage(file);
+      setProdImage(url);
+      toast("Product image uploaded");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Image upload failed.");
+    } finally {
+      setUploading(false);
+    }
+  }
+  function resetProductForm() {
+    setEditingId("");
+    setProdName("");
+    setProdDesc("");
+    setProdMaterial("");
+    setProdPrice(299);
+    setProdStock(15);
+    setProdSizes("Free Size");
+    setProdImage("/assets/category-0.webp");
+  }
+  async function saveProduct(e: FormEvent) {
+    e.preventDefault();
+    setBusy(true);
+    setError("");
+    try {
+      const sizes = prodSizes
+        .split(",")
+        .map((s) => s.trim())
+        .filter(Boolean);
+      await sellerUpsertProduct({
+        id: editingId || undefined,
+        name: prodName,
+        category: prodCategory,
+        description: prodDesc,
+        material: prodMaterial,
+        price: Number(prodPrice),
+        image: prodImage,
+        stock: Number(prodStock),
+        sizes: sizes.length ? sizes : ["Free Size"],
+      });
+      resetProductForm();
+      await refresh();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not save listing.");
+    } finally {
+      setBusy(false);
+    }
+  }
+  function editListing(p: SellerProduct) {
+    setEditingId(p.id);
+    setProdName(p.name);
+    setProdCategory(p.category);
+    setProdPrice(p.price);
+    setProdStock(p.variants[0]?.stock ?? 10);
+    setProdSizes((p.sizes?.length ? p.sizes : ["Free Size"]).join(", "));
+    setProdMaterial(p.material);
+    setProdDesc(p.description);
+    setProdImage(p.images[0] || "/assets/category-0.webp");
+    setTab("listings");
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  }
+
+  const storeForm = (
+    <form className="panel-card address-form" onSubmit={saveStore}>
+      <h2>{dashboard ? "Store details" : "Register as a Seller / Supplier"}</h2>
+      <p className="muted-meta">
+        {dashboard
+          ? "Update your business contact details and pickup location."
+          : "Set up your supplier profile once. New listings are reviewed by an admin before going live."}
+      </p>
+      <div className="form-row">
+        <label>
+          Store name
+          <input
+            value={storeName}
+            onChange={(e) => {
+              const next = e.target.value;
+              setStoreName(next);
+              if (!dashboard) {
+                setSlug(
+                  next
+                    .toLowerCase()
+                    .replace(/[^a-z0-9]+/g, "-")
+                    .replace(/^-+|-+$/g, "")
+                    .slice(0, 48),
+                );
+              }
+            }}
+            required
+            minLength={2}
+            maxLength={70}
+            placeholder="Kaveri Textiles"
+          />
+        </label>
+        <label>
+          Store handle (slug)
+          <input
+            value={slug}
+            onChange={(e) => setSlug(e.target.value.toLowerCase())}
+            required
+            minLength={3}
+            maxLength={50}
+            pattern="[a-z0-9][a-z0-9-]{1,48}[a-z0-9]"
+            placeholder="kaveri-textiles"
+          />
+        </label>
+      </div>
+      <div className="form-row form-row-3">
+        <label>
+          Business phone
+          <input
+            value={businessPhone}
+            onChange={(e) => setBusinessPhone(e.target.value)}
+            maxLength={20}
+            placeholder="9876543210"
+          />
+        </label>
+        <label>
+          Pickup city
+          <input
+            value={pickupCity}
+            onChange={(e) => setPickupCity(e.target.value)}
+            maxLength={80}
+            placeholder="Surat"
+          />
+        </label>
+        <label>
+          GSTIN (optional)
+          <input
+            value={gstNumber}
+            onChange={(e) => setGstNumber(e.target.value.toUpperCase())}
+            maxLength={20}
+            placeholder="24ABCDE1234F1Z5"
+          />
+        </label>
+      </div>
+      <label>
+        About your store
+        <input
+          value={bio}
+          onChange={(e) => setBio(e.target.value)}
+          maxLength={200}
+          placeholder="Direct-from-loom cotton sarees and kurtis."
+        />
+      </label>
+      {error && <p className="error">{error}</p>}
+      <div className="form-actions">
+        <button className="button" disabled={busy}>
+          {busy
+            ? "Saving…"
+            : dashboard
+              ? "Save store profile"
+              : "Open Seller Portal"}
+        </button>
+      </div>
+    </form>
+  );
+
+  if (!dashboard) {
+    return (
+      <main className="page-width collection-page">
+        <div className="page-heading">
+          <div>
+            <h1>
+              Become a Seller <StoreIcon size={27} />
+            </h1>
+            <p>
+              List your own products, reach shoppers and resellers, and track
+              orders{backend === "demo" ? " (demo preview)" : ""}.
+            </p>
+          </div>
+          <Link to="/" className="text-link">
+            <ArrowLeft size={16} /> Storefront
+          </Link>
+        </div>
+        {storeForm}
+      </main>
+    );
+  }
+
+  return (
+    <main className="page-width collection-page">
+      <div className="page-heading">
+        <div>
+          <h1>
+            {dashboard.storeName} <StoreIcon size={27} />
+          </h1>
+          <p>
+            Supplier Portal · @{dashboard.slug}
+            {dashboard.pickupCity ? ` · ${dashboard.pickupCity}` : ""}
+            {backend === "demo" ? " (demo preview)" : ""}
+          </p>
+        </div>
+        <Link to="/" className="text-link">
+          <ArrowLeft size={16} /> Storefront
+        </Link>
+      </div>
+      {error && (
+        <div className="inline-note" role="alert">
+          {error}
+        </div>
+      )}
+      <div className="kpi-grid kpi-grid-5">
+        <div className="kpi-card">
+          <span>Live listings</span>
+          <strong>{dashboard.kpis.liveProducts}</strong>
+        </div>
+        <div className="kpi-card">
+          <span>Pending review</span>
+          <strong>{dashboard.kpis.pendingApprovals}</strong>
+        </div>
+        <div className="kpi-card">
+          <span>Units sold</span>
+          <strong>{dashboard.kpis.unitsSold}</strong>
+        </div>
+        <div className="kpi-card">
+          <span>Pending payout</span>
+          <strong>{money(dashboard.kpis.pendingPayout)}</strong>
+        </div>
+        <div className="kpi-card profit">
+          <span>Settled payout</span>
+          <strong>{money(dashboard.kpis.settledPayout)}</strong>
+        </div>
+      </div>
+      <div className="auth-tabs admin-tabs">
+        <button
+          className={tab === "listings" ? "active" : ""}
+          onClick={() => setTab("listings")}
+        >
+          Listings ({dashboard.products.length})
+        </button>
+        <button
+          className={tab === "orders" ? "active" : ""}
+          onClick={() => setTab("orders")}
+        >
+          Orders & Payouts ({dashboard.orders.length})
+        </button>
+        <button
+          className={tab === "store" ? "active" : ""}
+          onClick={() => setTab("store")}
+        >
+          Store profile
+        </button>
+      </div>
+      {tab === "listings" && (
+        <div className="reseller-layout">
+          <form className="panel-card address-form" onSubmit={saveProduct}>
+            <h2>{editingId ? "Edit listing" : "Upload new product"}</h2>
+            <p className="muted-meta">
+              {editingId
+                ? "Editing a rejected listing resubmits it for admin review."
+                : "New listings start as Pending and go live after admin approval."}
+            </p>
+            <div className="form-row form-row-3">
+              <label>
+                Product name
+                <input
+                  value={prodName}
+                  onChange={(e) => setProdName(e.target.value)}
+                  required
+                  minLength={2}
+                  placeholder="Handloom cotton kurta"
+                />
+              </label>
+              <label>
+                Category
+                <select
+                  value={prodCategory}
+                  onChange={(e) => setProdCategory(e.target.value)}
+                >
+                  {categories.map((c) => (
+                    <option key={c.name} value={c.name}>
+                      {c.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label>
+                Your price (₹)
+                <input
+                  type="number"
+                  min={1}
+                  value={prodPrice}
+                  onChange={(e) => setProdPrice(Number(e.target.value))}
+                  required
+                />
+              </label>
+            </div>
+            <div className="form-row form-row-3">
+              <label>
+                Stock per size
+                <input
+                  type="number"
+                  min={0}
+                  value={prodStock}
+                  onChange={(e) => setProdStock(Number(e.target.value))}
+                  required
+                />
+              </label>
+              <label>
+                Sizes (comma-separated)
+                <input
+                  value={prodSizes}
+                  onChange={(e) => setProdSizes(e.target.value)}
+                  placeholder="S, M, L, XL"
+                />
+              </label>
+              <label>
+                Material
+                <input
+                  value={prodMaterial}
+                  onChange={(e) => setProdMaterial(e.target.value)}
+                  placeholder="Pure Cotton"
+                />
+              </label>
+            </div>
+            <label>
+              Description
+              <input
+                value={prodDesc}
+                onChange={(e) => setProdDesc(e.target.value)}
+                placeholder="Fabric, fit, wash care, and what's in the box"
+              />
+            </label>
+            <div className="seller-upload-row">
+              <img
+                src={prodImage || "/assets/category-0.webp"}
+                alt="Listing preview"
+                className="seller-img-preview"
+              />
+              <div className="seller-upload-controls">
+                <label className="button secondary seller-file-btn">
+                  <Upload size={15} />
+                  {uploading ? "Uploading…" : "Upload photo"}
+                  <input
+                    type="file"
+                    accept="image/jpeg,image/png,image/webp"
+                    disabled={uploading}
+                    onChange={(e) => void handleImagePick(e.target.files?.[0])}
+                  />
+                </label>
+                <input
+                  aria-label="Image URL"
+                  value={prodImage}
+                  onChange={(e) => setProdImage(e.target.value)}
+                  placeholder="Or paste image URL / /assets/category-0.webp"
+                />
+              </div>
+            </div>
+            <div className="form-actions">
+              <button className="button" disabled={busy || uploading}>
+                {busy
+                  ? "Saving…"
+                  : editingId
+                    ? "Save changes"
+                    : "Submit for approval"}
+              </button>
+              {editingId && (
+                <button
+                  type="button"
+                  className="button secondary"
+                  onClick={resetProductForm}
+                >
+                  Cancel
+                </button>
+              )}
+            </div>
+          </form>
+          <section className="panel-card">
+            <h2>Your listings ({dashboard.products.length})</h2>
+            {dashboard.products.length ? (
+              <div className="admin-list">
+                {dashboard.products.map((p) => (
+                  <div className="admin-row" key={p.id}>
+                    <div className="admin-prod-cell">
+                      <img src={p.images[0]} alt={p.name} />
+                      <div>
+                        <strong>{p.name}</strong>{" "}
+                        <span
+                          className={`status-pill status-${p.approvalStatus}`}
+                        >
+                          {p.approvalStatus === "pending"
+                            ? "Pending review"
+                            : p.approvalStatus === "rejected"
+                              ? "Rejected"
+                              : p.active
+                                ? "Live"
+                                : "Paused"}
+                        </span>
+                        <div className="muted-meta">
+                          {p.category} · {money(p.price)} · Stock: {p.stock} ·{" "}
+                          {p.sizes.join(", ")}
+                        </div>
+                        {p.approvalStatus === "rejected" &&
+                          p.rejectionReason && (
+                            <div className="error">
+                              Reason: {p.rejectionReason}
+                            </div>
+                          )}
+                      </div>
+                    </div>
+                    <div className="form-actions">
+                      <button
+                        type="button"
+                        className="button secondary"
+                        onClick={() => editListing(p)}
+                      >
+                        {p.approvalStatus === "rejected"
+                          ? "Edit & resubmit"
+                          : "Edit"}
+                      </button>
+                      {p.active && (
+                        <button
+                          type="button"
+                          className="remove-button"
+                          aria-label={`Pause ${p.name}`}
+                          onClick={async () => {
+                            await sellerDeleteProduct(p.id);
+                            await refresh();
+                          }}
+                        >
+                          <Trash2 size={16} />
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <p className="muted-meta">
+                No listings yet. Submit your first product using the form.
+              </p>
+            )}
+          </section>
+        </div>
+      )}
+      {tab === "orders" && (
+        <section className="panel-card">
+          {dashboard.orders.length ? (
+            <div className="admin-list">
+              {dashboard.orders.map((oi) => (
+                <div className="admin-row" key={oi.id}>
+                  <div>
+                    <strong>{oi.orderNumber}</strong> · {oi.productName} (
+                    {oi.size})
+                    <div className="muted-meta">
+                      Qty {oi.quantity} × {money(oi.unitPrice)}
+                      {oi.city ? ` · Ship to ${oi.city}` : ""} ·{" "}
+                      {orderDate(oi.createdAt)}
+                    </div>
+                  </div>
+                  <div className="seller-order-meta">
+                    <span className={`status-pill status-${oi.orderStatus}`}>
+                      {oi.orderStatus}
+                    </span>
+                    <strong>{money(oi.sellerEarning)}</strong>
+                  </div>
+                </div>
+              ))}
+            </div>
+          ) : (
+            <p className="muted-meta">
+              Orders for your approved listings will appear here.
+            </p>
+          )}
+        </section>
+      )}
+      {tab === "store" && storeForm}
+    </main>
+  );
+}
 function AdminPage() {
   const {
     profile,
@@ -3267,12 +3880,13 @@ function AdminPage() {
     adminUpdateOrderStatus,
     adminUpsertProduct,
     adminDeleteProduct,
+    adminReviewProduct,
     adminUpsertCoupon,
     adminSetUserAdmin,
   } = useStore();
-  const [tab, setTab] = useState<"orders" | "products" | "coupons" | "users">(
-    "orders",
-  );
+  const [tab, setTab] = useState<
+    "orders" | "products" | "coupons" | "sellers" | "users"
+  >("orders");
   const [dashboard, setDashboard] = useState<AdminDashboard | null>(null);
   const [loaded, setLoaded] = useState(false);
   const [error, setError] = useState("");
@@ -3434,6 +4048,10 @@ function AdminPage() {
           <strong>{dashboard.kpis.products}</strong>
         </div>
         <div className="kpi-card">
+          <span>Pending review</span>
+          <strong>{dashboard.kpis.pendingProducts ?? 0}</strong>
+        </div>
+        <div className="kpi-card">
           <span>Registered users</span>
           <strong>{dashboard.kpis.users}</strong>
         </div>
@@ -3450,12 +4068,21 @@ function AdminPage() {
           onClick={() => setTab("products")}
         >
           Products ({dashboard.products.length})
+          {(dashboard.kpis.pendingProducts ?? 0) > 0
+            ? ` · ${dashboard.kpis.pendingProducts} pending`
+            : ""}
         </button>
         <button
           className={tab === "coupons" ? "active" : ""}
           onClick={() => setTab("coupons")}
         >
           Coupons ({dashboard.coupons.length})
+        </button>
+        <button
+          className={tab === "sellers" ? "active" : ""}
+          onClick={() => setTab("sellers")}
+        >
+          Sellers ({dashboard.sellers?.length ?? 0})
         </button>
         <button
           className={tab === "users" ? "active" : ""}
@@ -3603,15 +4230,57 @@ function AdminPage() {
                   <div className="admin-prod-cell">
                     <img src={p.images[0]} alt={p.name} />
                     <div>
-                      <strong>{p.name}</strong>
+                      <strong>{p.name}</strong>{" "}
+                      {p.approvalStatus && p.approvalStatus !== "approved" && (
+                        <span
+                          className={`status-pill status-${p.approvalStatus}`}
+                        >
+                          {p.approvalStatus === "pending"
+                            ? "Pending approval"
+                            : "Rejected"}
+                        </span>
+                      )}
                       <div className="muted-meta">
                         {p.category} · {money(p.price)} · Stock:{" "}
-                        {p.variants.reduce((s, v) => s + v.stock, 0)}{" "}
+                        {p.variants.reduce((s, v) => s + v.stock, 0)}
+                        {p.sellerName ? ` · Seller: ${p.sellerName}` : ""}{" "}
                         {p.active ? "" : "· Inactive"}
                       </div>
+                      {p.approvalStatus === "rejected" && p.rejectionReason && (
+                        <div className="error">Reason: {p.rejectionReason}</div>
+                      )}
                     </div>
                   </div>
                   <div className="form-actions">
+                    {p.approvalStatus === "pending" && (
+                      <>
+                        <button
+                          type="button"
+                          className="button"
+                          onClick={async () => {
+                            await adminReviewProduct(p.id, "approved");
+                            await refresh();
+                          }}
+                        >
+                          Approve
+                        </button>
+                        <button
+                          type="button"
+                          className="button secondary"
+                          onClick={async () => {
+                            const reason =
+                              window.prompt(
+                                "Optional rejection reason shown to seller:",
+                                "",
+                              ) || "";
+                            await adminReviewProduct(p.id, "rejected", reason);
+                            await refresh();
+                          }}
+                        >
+                          Reject
+                        </button>
+                      </>
+                    )}
                     <button
                       type="button"
                       className="button secondary"
@@ -3746,6 +4415,37 @@ function AdminPage() {
           </section>
         </div>
       )}
+      {tab === "sellers" && (
+        <section className="panel-card">
+          {dashboard.sellers?.length ? (
+            <div className="admin-list">
+              {dashboard.sellers.map((s) => (
+                <div className="admin-row" key={s.id}>
+                  <div>
+                    <strong>{s.storeName}</strong>{" "}
+                    <span className="status-pill">{s.status}</span>
+                    <div className="muted-meta">
+                      @{s.slug}
+                      {s.ownerEmail ? ` · ${s.ownerEmail}` : ""}
+                      {s.pickupCity ? ` · ${s.pickupCity}` : ""}
+                    </div>
+                    <div className="muted-meta">
+                      {s.productCount} listings ({s.liveCount} live,{" "}
+                      {s.pendingCount} pending) · Joined {orderDate(s.createdAt)}
+                    </div>
+                  </div>
+                  <strong>{money(s.totalSales)}</strong>
+                </div>
+              ))}
+            </div>
+          ) : (
+            <p className="muted-meta">
+              No third-party sellers registered yet. Share{" "}
+              <Link to="/seller">/seller</Link> to onboard suppliers.
+            </p>
+          )}
+        </section>
+      )}
       {tab === "users" && (
         <section className="panel-card">
           {dashboard.users.length ? (
@@ -3840,6 +4540,7 @@ function Shell() {
             <Route path="/checkout" element={<CheckoutPage />} />
             <Route path="/orders" element={<OrdersPage />} />
             <Route path="/orders/:id" element={<OrderDetailPage />} />
+            <Route path="/seller" element={<SellerPortalPage />} />
             <Route path="/reseller" element={<ResellerDashboardPage />} />
             <Route path="/shop/:slug" element={<ResellerShopPage />} />
             <Route path="/admin" element={<AdminPage />} />

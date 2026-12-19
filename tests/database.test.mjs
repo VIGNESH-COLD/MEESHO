@@ -13,7 +13,10 @@ test("Postgres migrations enforce account isolation, stock limits and idempotent
       create function auth.uid() returns uuid language sql stable as $$select nullif(current_setting('request.jwt.claim.sub',true),'')::uuid$$;
       grant usage on schema public,auth,storage to anon,authenticated;grant execute on function auth.uid() to anon,authenticated;
       create table storage.buckets(id text primary key,name text,public boolean);
-      create table storage.objects(id uuid primary key,bucket_id text);alter table storage.objects enable row level security;`);
+      create table storage.objects(id uuid primary key,bucket_id text,name text default '');alter table storage.objects enable row level security;
+      create function storage.foldername(name text) returns text[] language sql immutable as $$
+        select string_to_array(trim(leading '/' from coalesce(name, '')), '/');
+      $$;`);
     for (const file of [
       "001_storefront.sql",
       "002_account_sync.sql",
@@ -22,6 +25,7 @@ test("Postgres migrations enforce account isolation, stock limits and idempotent
       "005_reseller_mode.sql",
       "006_admin_and_catalog.sql",
       "007_admin_users.sql",
+      "008_seller_portal.sql",
     ])
       await db.exec(
         await fs.readFile(
@@ -424,6 +428,106 @@ test("Postgres migrations enforce account isolation, stock limits and idempotent
     await as(alice, (tx) =>
       tx.query("select public.admin_set_user_admin($1, false)", [bob]),
     );
+
+    // Seller portal: onboarding, listing submission (pending/hidden), isolation, admin approval, orders & payout
+    await as(bob, (tx) =>
+      tx.query(
+        "select public.seller_register_store('Kaveri Textiles','kaveri-textiles','9876543211','Surat','24ABCDE1234F1Z5','Handloom kurtis')",
+      ),
+    );
+    await assert.rejects(
+      as(alice, (tx) =>
+        tx.query(
+          "select public.seller_register_store('Copycat','kaveri-textiles','','','','')",
+        ),
+      ),
+      /already taken/i,
+    );
+    const sellerListing = (
+      await as(bob, (tx) =>
+        tx.query(
+          "select public.seller_upsert_product('','Handloom Cotton Kurta','Ethnic Wear','Soft breathable weave','Cotton',599,'/assets/category-0.webp',10,array['M','L']) as r",
+        ),
+      )
+    ).rows[0].r;
+    assert.equal(sellerListing.approvalStatus, "pending");
+    assert.equal(sellerListing.active, false);
+    // Unapproved seller listing must stay invisible to shoppers
+    const visibleBeforeApproval = await as(
+      null,
+      (tx) => tx.query("select id from public.products where id=$1", [sellerListing.id]),
+      "anon",
+    );
+    assert.equal(visibleBeforeApproval.rows.length, 0);
+    // Non-owner cannot edit or delete Bob's seller listing
+    await assert.rejects(
+      as(alice, (tx) => tx.query("select public.seller_delete_product($1)", [sellerListing.id])),
+      /seller account required/i,
+    );
+    // Non-admin cannot approve listings
+    await assert.rejects(
+      as(bob, (tx) =>
+        tx.query("select public.admin_review_product($1,'approved','')", [sellerListing.id]),
+      ),
+      /admin access required/i,
+    );
+    // Admin sees pending listing & seller summary, rejects with reason, Bob resubmits, admin approves
+    const adminBeforeReview = (
+      await as(alice, (tx) => tx.query("select public.admin_get_dashboard() as d"))
+    ).rows[0].d;
+    assert.equal(adminBeforeReview.kpis.pendingProducts, 1);
+    assert.equal(adminBeforeReview.sellers.length, 1);
+    await as(alice, (tx) =>
+      tx.query("select public.admin_review_product($1,'rejected','Add clearer image')", [
+        sellerListing.id,
+      ]),
+    );
+    const bobAfterReject = (
+      await as(bob, (tx) => tx.query("select public.seller_get_dashboard() as d"))
+    ).rows[0].d;
+    assert.equal(bobAfterReject.products[0].approvalStatus, "rejected");
+    assert.equal(bobAfterReject.products[0].rejectionReason, "Add clearer image");
+    await as(bob, (tx) =>
+      tx.query(
+        "select public.seller_upsert_product($1,'Handloom Cotton Kurta','Ethnic Wear','Updated photo','Cotton',599,'/assets/category-1.webp',10,array['M','L'])",
+        [sellerListing.id],
+      ),
+    );
+    await as(alice, (tx) =>
+      tx.query("select public.admin_review_product($1,'approved','')", [sellerListing.id]),
+    );
+    const visibleAfterApproval = await as(
+      null,
+      (tx) => tx.query("select id from public.products where id=$1", [sellerListing.id]),
+      "anon",
+    );
+    assert.equal(visibleAfterApproval.rows.length, 1);
+    // Alice buys Bob's approved product -> Bob sees seller order & pending payout equal to base price * qty
+    await as(alice, (tx) =>
+      tx.query("select public.change_cart_item($1,'M','Original',2,null)", [
+        sellerListing.id,
+      ]),
+    );
+    const sellerOrder = (
+      await as(alice, (tx) =>
+        tx.query("select public.place_order($1,'cod',null) as r", [addr.id]),
+      )
+    ).rows[0].r;
+    const bobAfterOrder = (
+      await as(bob, (tx) => tx.query("select public.seller_get_dashboard() as d"))
+    ).rows[0].d;
+    assert.equal(bobAfterOrder.kpis.unitsSold, 2);
+    assert.equal(bobAfterOrder.kpis.pendingPayout, 1198);
+    assert.equal(bobAfterOrder.kpis.settledPayout, 0);
+    // Admin delivers order -> payout moves from pending to settled
+    await as(alice, (tx) =>
+      tx.query("select public.admin_update_order_status($1,'delivered')", [sellerOrder.id]),
+    );
+    const bobAfterDelivery = (
+      await as(bob, (tx) => tx.query("select public.seller_get_dashboard() as d"))
+    ).rows[0].d;
+    assert.equal(bobAfterDelivery.kpis.pendingPayout, 0);
+    assert.equal(bobAfterDelivery.kpis.settledPayout, 1198);
   } finally {
     await db.close();
   }
