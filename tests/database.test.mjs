@@ -1,0 +1,167 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs/promises";
+import { PGlite } from "@electric-sql/pglite";
+
+test("Postgres migrations enforce account isolation, stock limits and idempotent guest merge", async () => {
+  const db = new PGlite();
+  const alice = "11111111-1111-4111-8111-111111111111",
+    bob = "22222222-2222-4222-8222-222222222222";
+  try {
+    await db.exec(`create role anon;create role authenticated;create schema auth;create schema storage;
+      create table auth.users(id uuid primary key,raw_user_meta_data jsonb default '{}');
+      create function auth.uid() returns uuid language sql stable as $$select nullif(current_setting('request.jwt.claim.sub',true),'')::uuid$$;
+      grant usage on schema public,auth,storage to anon,authenticated;grant execute on function auth.uid() to anon,authenticated;
+      create table storage.buckets(id text primary key,name text,public boolean);
+      create table storage.objects(id uuid primary key,bucket_id text);alter table storage.objects enable row level security;`);
+    for (const file of ["001_storefront.sql", "002_account_sync.sql"])
+      await db.exec(
+        await fs.readFile(
+          new URL(`../supabase/migrations/${file}`, import.meta.url),
+          "utf8",
+        ),
+      );
+    await db.exec(
+      await fs.readFile(
+        new URL("../supabase/seed.sql", import.meta.url),
+        "utf8",
+      ),
+    );
+    await db.query(
+      "insert into auth.users(id,raw_user_meta_data) values($1,$3),($2,$3)",
+      [alice, bob, JSON.stringify({ name: "Shopper" })],
+    );
+    const variant = (
+      await db.query(
+        "select id,product_id,size,color,stock from public.product_variants order by product_id,size limit 1",
+      )
+    ).rows[0];
+    async function as(user, work, role = "authenticated") {
+      return db.transaction(async (tx) => {
+        await tx.exec(`set local role ${role}`);
+        await tx.query("select set_config('request.jwt.claim.sub',$1,true)", [
+          user || "",
+        ]);
+        return work(tx);
+      });
+    }
+    const change = (tx, quantity) =>
+      tx.query("select public.change_cart_item($1,$2,$3,$4,null)", [
+        variant.product_id,
+        variant.size,
+        variant.color,
+        quantity,
+      ]);
+    await as(alice, (tx) => change(tx, 1));
+    assert.equal(
+      (await as(alice, (tx) => tx.query("select * from public.cart_items")))
+        .rows.length,
+      1,
+    );
+    assert.equal(
+      (await as(bob, (tx) => tx.query("select * from public.cart_items"))).rows
+        .length,
+      0,
+    );
+    assert.equal(
+      (await as(bob, (tx) => tx.query("select id from public.profiles")))
+        .rows[0].id,
+      bob,
+    );
+    await assert.rejects(
+      as(bob, (tx) =>
+        tx.query(
+          "insert into public.wishlist_items(user_id,product_id) values($1,$2)",
+          [alice, variant.product_id],
+        ),
+      ),
+      /row-level security/i,
+    );
+    await assert.rejects(
+      as(alice, (tx) =>
+        tx.query(
+          "insert into public.cart_items(user_id,variant_id,quantity) values($1,$2,1)",
+          [alice, variant.id],
+        ),
+      ),
+      /permission denied/i,
+    );
+    await assert.rejects(
+      as(alice, (tx) =>
+        tx.query("update public.profiles set id=$1 where id=$2", [bob, alice]),
+      ),
+      /permission denied/i,
+    );
+    await assert.rejects(
+      as(alice, (tx) => tx.query("update public.products set price=1")),
+      /permission denied/i,
+    );
+    await assert.rejects(
+      as(alice, (tx) => change(tx, variant.stock + 1)),
+      /quantity/i,
+    );
+    await assert.rejects(
+      as(null, (tx) => change(tx, 1), "anon"),
+      /permission denied/i,
+    );
+    const receipt = "33333333-3333-4333-8333-333333333333";
+    const items = JSON.stringify([
+      {
+        productId: variant.product_id,
+        size: variant.size,
+        color: variant.color,
+        quantity: 2,
+      },
+    ]);
+    const merge = (tx) =>
+      tx.query("select public.merge_guest_data($1,$2,$3)", [
+        receipt,
+        items,
+        JSON.stringify([variant.product_id]),
+      ]);
+    await as(alice, merge);
+    await as(alice, merge);
+    assert.equal(
+      (
+        await as(alice, (tx) =>
+          tx.query("select quantity from public.cart_items"),
+        )
+      ).rows[0].quantity,
+      3,
+    );
+    assert.equal(
+      (await as(alice, (tx) => tx.query("select * from public.wishlist_items")))
+        .rows.length,
+      1,
+    );
+    await assert.rejects(
+      as(bob, (tx) =>
+        tx.query("select public.save_cart_for_later($1)", [variant.id]),
+      ),
+      /no longer available/i,
+    );
+    await as(alice, (tx) =>
+      tx.query("select public.save_cart_for_later($1)", [variant.id]),
+    );
+    assert.equal(
+      (await as(alice, (tx) => tx.query("select * from public.cart_items")))
+        .rows.length,
+      0,
+    );
+    const updated = await as(alice, (tx) =>
+      tx.query(
+        "update public.profiles set city='Bengaluru' where id=$1 returning city",
+        [alice],
+      ),
+    );
+    assert.equal(updated.rows[0].city, "Bengaluru");
+    const anonProducts = await as(
+      null,
+      (tx) => tx.query("select id from public.products"),
+      "anon",
+    );
+    assert.equal(anonProducts.rows.length, 24);
+  } finally {
+    await db.close();
+  }
+});

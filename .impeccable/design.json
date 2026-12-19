@@ -1,0 +1,143 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-12-19T05:34:55.553679+00:00",
+  "title": "Design System: Meesho local storefront",
+  "extensions": {
+    "colorMeta": {
+      "purple": {
+        "role": "primary",
+        "displayName": "Meesho purple"
+      },
+      "surface": {
+        "role": "neutral",
+        "displayName": "Surface white"
+      },
+      "ink": {
+        "role": "neutral",
+        "displayName": "Primary ink"
+      },
+      "green": {
+        "role": "secondary",
+        "displayName": "Rating green"
+      }
+    },
+    "typographyMeta": {
+      "display": {
+        "displayName": "Campaign display",
+        "purpose": "Campaign headline; responsive overrides documented in Layout."
+      },
+      "body": {
+        "displayName": "Compact product copy",
+        "purpose": "Common product copy, not an explicit root font size."
+      }
+    },
+    "shadows": [
+      {
+        "name": "toast",
+        "value": "0 6px 22px #3b26362b",
+        "purpose": "Fixed feedback overlay."
+      }
+    ],
+    "motion": [
+      {
+        "name": "button-state",
+        "value": "background 0.18s, box-shadow 0.18s",
+        "purpose": "Primary action state change."
+      },
+      {
+        "name": "card-border",
+        "value": "border-color 0.18s",
+        "purpose": "Product card hover."
+      },
+      {
+        "name": "product-image",
+        "value": "transform 0.25s",
+        "purpose": "Image scales to 1.025 on card hover."
+      },
+      {
+        "name": "category-image",
+        "value": "transform 0.2s",
+        "purpose": "Category image translates up 4px on hover."
+      },
+      {
+        "name": "toast",
+        "value": "opacity 0.2s, transform 0.25s",
+        "purpose": "Feedback entrance; all transitions disabled under prefers-reduced-motion: reduce."
+      }
+    ],
+    "breakpoints": [
+      {
+        "name": "mobile-max",
+        "value": "760px"
+      },
+      {
+        "name": "compact-desktop-max",
+        "value": "1150px"
+      },
+      {
+        "name": "large-desktop-min",
+        "value": "1600px"
+      }
+    ]
+  },
+  "components": [
+    {
+      "name": "Primary Button",
+      "kind": "button",
+      "refersTo": "button-primary",
+      "description": "Filled primary shopping or form action.",
+      "html": "<button class=\"button\">Save changes</button>",
+      "css": ".button{font-family:\"DM Sans Variable\",Arial,sans-serif;box-sizing:border-box;border:0;background:#9f2089;color:white;display:inline-flex;justify-content:center;align-items:center;gap:12px;padding:13px 24px;border-radius:5px;font-weight:600;font-size:14px;min-height:46px;cursor:pointer;transition:background .18s,box-shadow .18s}.button:hover{background:#80196e}.button:focus-visible{outline:3px solid #b2479f;outline-offset:4px}.button:disabled{opacity:.45;cursor:not-allowed}@media(prefers-reduced-motion:reduce){.button{transition:none}}"
+    },
+    {
+      "name": "Rating",
+      "kind": "chip",
+      "refersTo": "rating",
+      "description": "Product rating badge.",
+      "html": "<span class=\"rating\">4.1 \u2605</span>",
+      "css": ".rating{font-family:\"DM Sans Variable\",Arial,sans-serif;box-sizing:border-box;background:#038566;color:white;display:inline-flex;align-items:center;gap:4px;font-size:12px;font-weight:600;padding:3px 7px;border-radius:14px}"
+    },
+    {
+      "name": "Form Field",
+      "kind": "input",
+      "description": "Account and profile input.",
+      "html": "<label class=\"field\">Full name<input placeholder=\"Your name\"></label>",
+      "css": ".field{font-family:\"DM Sans Variable\",Arial,sans-serif;box-sizing:border-box;display:flex;flex-direction:column;gap:8px;font-size:12px;font-weight:550;margin-bottom:20px;color:#35313b}.field input{font-family:\"DM Sans Variable\",Arial,sans-serif;box-sizing:border-box;font:inherit;font-size:13px;padding:12px;border:1px solid #cec6d0;border-radius:5px;min-height:44px;background:white;color:#35313b;caret-color:#9f2089}.field input::placeholder{color:#77717e}.field input:focus-visible{outline:3px solid #b2479f;outline-offset:4px}"
+    },
+    {
+      "name": "Size Selection",
+      "kind": "chip",
+      "description": "Selected product size treatment.",
+      "html": "<button class=\"size selected\">M</button>",
+      "css": ".size{font-family:\"DM Sans Variable\",Arial,sans-serif;box-sizing:border-box;font-size:13px;border:1px solid #bcb5c0;border-radius:5px;min-width:43px;padding:8px 14px;background:white;cursor:pointer}.size.selected{border-color:#9f2089;background:#fbedf8;color:#9f2089}.size:focus-visible{outline:3px solid #b2479f;outline-offset:4px}"
+    }
+  ],
+  "narrative": {
+    "northStar": "Meesho's recognizable storefront",
+    "overview": "Reference-led reconstruction of the purple wordmark, broad search, horizontal categories, campaign photography, category tiles and filter-led product grid. Bright, compact, image-led shopping uses white surfaces and light borders, with purple actions and green ratings. Snapshot extracted from src/index.css and src/App.tsx; product truth is PRODUCT.md. No seeded catalog world or new identity.",
+    "keyCharacteristics": [
+      "Purple commerce identity",
+      "Image-led discovery",
+      "Compact metadata and bold prices",
+      "Flat bordered surfaces"
+    ],
+    "rules": [
+      {
+        "name": "The Selection Rule",
+        "body": "Pair purple selection text and strokes with pale fill; ratings retain green.",
+        "section": "colors"
+      }
+    ],
+    "dos": [
+      "Do preserve the recognizable Meesho storefront hierarchy.",
+      "Do keep prices prominent and ratings green.",
+      "Do preserve focus and reduced-motion behavior.",
+      "Do use the documented responsive grids and inline mobile filters."
+    ],
+    "donts": [
+      "Don't replace the reference identity with an unrelated seeded world.",
+      "Don't add shadows to every card or make every control pill-shaped.",
+      "Don't imply production accounts, live stock or completed payments."
+    ]
+  }
+}

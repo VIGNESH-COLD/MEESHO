@@ -1,0 +1,446 @@
+{
+  "categories": [
+    {
+      "name": "Ethnic Wear",
+      "image": "/assets/category-0.webp"
+    },
+    {
+      "name": "Western Dresses",
+      "image": "/assets/category-1.webp"
+    },
+    {
+      "name": "Menswear",
+      "image": "/assets/category-2.webp"
+    },
+    {
+      "name": "Footwear",
+      "image": "/assets/category-3.webp"
+    },
+    {
+      "name": "Home Decor",
+      "image": "/assets/category-4.webp"
+    },
+    {
+      "name": "Beauty",
+      "image": "/assets/category-5.webp"
+    },
+    {
+      "name": "Accessories",
+      "image": "/assets/category-6.webp"
+    },
+    {
+      "name": "Grocery",
+      "image": "/assets/category-7.webp"
+    }
+  ],
+  "products": [
+    {
+      "id": "96851982",
+      "name": "Trendy Drishya Kurtis",
+      "category": "Ethnic Wear",
+      "price": 311,
+      "rating": 4.1,
+      "reviews": 18866,
+      "images": [
+        "/assets/product-96851982-0.jpg",
+        "/assets/product-96851982-1.jpg"
+      ],
+      "sizes": ["S", "M", "L", "XL", "XXL"],
+      "colors": ["Original"],
+      "stock": 12,
+      "material": "Georgette",
+      "description": "A ethnic wear pick for your everyday collection. Explore the images and select your preferred option. This is a sample catalog item for the local storefront.",
+      "source": "https://www.meesho.com/apaari-fab-womens-embroidered-georgette-straight-kurti/p/5ihfj3"
+    },
+    {
+      "id": "161999901",
+      "name": "Charvi Pretty Sarees",
+      "category": "Ethnic Wear",
+      "price": 283,
+      "rating": 4,
+      "reviews": 5231,
+      "images": [
+        "/assets/product-161999901-0.jpg",
+        "/assets/product-161999901-1.jpg"
+      ],
+      "sizes": ["S", "M", "L", "XL", "XXL"],
+      "colors": ["Original"],
+      "stock": 12,
+      "material": "Net Quantity (N): Single",
+      "description": "A ethnic wear pick for your everyday collection. Explore the images and select your preferred option. This is a sample catalog item for the local storefront.",
+      "source": "https://www.meesho.com/saree-georgette-saree-saree-new-collection-redy-to-wear-saree-saree-silk-saree-partywear-saree/p/87vu6n"
+    },
+    {
+      "id": "94896037",
+      "name": "Voguish Fashionable Women Shawls",
+      "category": "Ethnic Wear",
+      "price": 287,
+      "rating": 4.2,
+      "reviews": 3354,
+      "images": [
+        "/assets/product-94896037-0.jpg",
+        "/assets/product-94896037-1.jpg"
+      ],
+      "sizes": ["S", "M", "L", "XL", "XXL"],
+      "colors": ["Original"],
+      "stock": 12,
+      "material": "See product description",
+      "description": "A ethnic wear pick for your everyday collection. Explore the images and select your preferred option. This is a sample catalog item for the local storefront.",
+      "source": "https://www.meesho.com/women-shawls-women-stoles-shawls-for-women-shawls-stoles-embroidery-shawl-for-women-embroidery-border-kashmiri-shawl-kashmiri-shawl-for-men-kashmiri-shawl-for-women-shawls-for-girls-fancy-shawl-woolen-shawls-winter-shawls-shawls-under-299-399-499-designer-shawls/p/5eb8zt"
+    },
+    {
+      "id": "189024630",
+      "name": "Kashvi Pretty Sarees",
+      "category": "Ethnic Wear",
+      "price": 297,
+      "rating": 3.9,
+      "reviews": 0,
+      "images": [
+        "/assets/product-189024630-0.jpg",
+        "/assets/product-189024630-1.jpg"
+      ],
+      "sizes": ["S", "M", "L", "XL", "XXL"],
+      "colors": ["Original"],
+      "stock": 12,
+      "material": "Net Quantity (N): Single",
+      "description": "A ethnic wear pick for your everyday collection. Explore the images and select your preferred option. This is a sample catalog item for the local storefront.",
+      "source": "https://www.meesho.com/georgette-fabric-saree-with-hevay-daimond-work/p/90wgvm"
+    },
+    {
+      "id": "98013265",
+      "name": "Chitrarekha Fabulous Sarees",
+      "category": "Ethnic Wear",
+      "price": 286,
+      "rating": 3.9,
+      "reviews": 3016,
+      "images": [
+        "/assets/product-98013265-0.jpg",
+        "/assets/product-98013265-1.jpg"
+      ],
+      "sizes": ["S", "M", "L", "XL", "XXL"],
+      "colors": ["Original"],
+      "stock": 12,
+      "material": "Net Quantity (N): Single",
+      "description": "A ethnic wear pick for your everyday collection. Explore the images and select your preferred option. This is a sample catalog item for the local storefront.",
+      "source": "https://www.meesho.com/bhagalpuri-art-silk-yellow-lace-border-matka-print-saree-with-blouse/p/5kz470"
+    },
+    {
+      "id": "131015550",
+      "name": "Alisha Refined Sarees",
+      "category": "Ethnic Wear",
+      "price": 275,
+      "rating": 3.8,
+      "reviews": 9428,
+      "images": [
+        "/assets/product-131015550-0.jpg",
+        "/assets/product-131015550-1.jpg"
+      ],
+      "sizes": ["S", "M", "L", "XL", "XXL"],
+      "colors": ["Original"],
+      "stock": 12,
+      "material": "Net Quantity (N): Single",
+      "description": "A ethnic wear pick for your everyday collection. Explore the images and select your preferred option. This is a sample catalog item for the local storefront.",
+      "source": "https://www.meesho.com/trending-cotton-sarees-with-blouse-399/p/78zyj7"
+    },
+    {
+      "id": "55845469",
+      "name": "Modern Women Blouses",
+      "category": "Ethnic Wear",
+      "price": 290,
+      "rating": 4,
+      "reviews": 1588,
+      "images": [
+        "/assets/product-55845469-0.jpg",
+        "/assets/product-55845469-1.jpg"
+      ],
+      "sizes": ["S", "M", "L", "XL", "XXL"],
+      "colors": ["Original"],
+      "stock": 12,
+      "material": "Wool",
+      "description": "A ethnic wear pick for your everyday collection. Explore the images and select your preferred option. This is a sample catalog item for the local storefront.",
+      "source": "https://www.meesho.com/woolen-blouses/p/319i6n"
+    },
+    {
+      "id": "7899984",
+      "name": "Jivika Voguish Women Kurta Sets",
+      "category": "Ethnic Wear",
+      "price": 253,
+      "rating": 3.8,
+      "reviews": 74840,
+      "images": [
+        "/assets/product-7899984-0.jpg",
+        "/assets/product-7899984-1.jpg"
+      ],
+      "sizes": ["S", "M", "L", "XL", "XXL"],
+      "colors": ["Original"],
+      "stock": 12,
+      "material": "See product description",
+      "description": "A ethnic wear pick for your everyday collection. Explore the images and select your preferred option. This is a sample catalog item for the local storefront.",
+      "source": "https://www.meesho.com/womans-rayon-kurti-with-palazzo/p/jmhwn"
+    },
+    {
+      "id": "116902401",
+      "name": "Trendy Fashionista Women Dresses",
+      "category": "Western Dresses",
+      "price": 288,
+      "rating": 3.8,
+      "reviews": 0,
+      "images": ["/assets/product-116902401-0.jpg"],
+      "sizes": ["S", "M", "L", "XL", "XXL"],
+      "colors": ["Original"],
+      "stock": 12,
+      "material": "See product description",
+      "description": "A western dresses pick for your everyday collection. Explore the images and select your preferred option. This is a sample catalog item for the local storefront.",
+      "source": "https://www.meesho.com/dress-and-jacket-for-women-women-dress-dresse-for-women-women-dress-crepe-dress/p/6lk7da"
+    },
+    {
+      "id": "134002672",
+      "name": "Urbane Fashionista Women Dresses",
+      "category": "Western Dresses",
+      "price": 254,
+      "rating": 4,
+      "reviews": 2530,
+      "images": ["/assets/product-134002672-0.jpg"],
+      "sizes": ["S", "M", "L", "XL", "XXL"],
+      "colors": ["Original"],
+      "stock": 12,
+      "material": "See product description",
+      "description": "A western dresses pick for your everyday collection. Explore the images and select your preferred option. This is a sample catalog item for the local storefront.",
+      "source": "https://www.meesho.com/woman-trendy-dress-solid-tube-fit-flared-mini-dress-for-women/p/7csqpz"
+    },
+    {
+      "id": "139769417",
+      "name": "Classy Elegant Women Dresses",
+      "category": "Western Dresses",
+      "price": 213,
+      "rating": 4.1,
+      "reviews": 575,
+      "images": [
+        "/assets/product-139769417-0.jpg",
+        "/assets/product-139769417-1.jpg"
+      ],
+      "sizes": ["S", "M", "L", "XL", "XXL"],
+      "colors": ["Original"],
+      "stock": 12,
+      "material": "See product description",
+      "description": "A western dresses pick for your everyday collection. Explore the images and select your preferred option. This is a sample catalog item for the local storefront.",
+      "source": "https://www.meesho.com/dresses-for-women-one-piece-dressdress-women-frock-womenparty-wear-dresswomen-dresslong-dress-for-women/p/7k9l10"
+    },
+    {
+      "id": "123143578",
+      "name": "Urbane Retro Women Dresses",
+      "category": "Western Dresses",
+      "price": 358,
+      "rating": 4.1,
+      "reviews": 0,
+      "images": [
+        "/assets/product-123143578-0.jpg",
+        "/assets/product-123143578-1.jpg"
+      ],
+      "sizes": ["S", "M", "L", "XL", "XXL"],
+      "colors": ["Original"],
+      "stock": 12,
+      "material": "See product description",
+      "description": "A western dresses pick for your everyday collection. Explore the images and select your preferred option. This is a sample catalog item for the local storefront.",
+      "source": "https://www.meesho.com/womens-stylish-sleeveless-square-neck-rayon-fit-flare-dress-elegent-one-piece-a-line-midi-dress-summer-date-evening-look-for-women/p/6wgfhk"
+    },
+    {
+      "id": "624189",
+      "name": " Trendy Stylish Men's Cotton Men's Thermals Vol 7",
+      "category": "Menswear",
+      "price": 286,
+      "rating": 4.2,
+      "reviews": 1906,
+      "images": [
+        "/assets/product-624189-0.jpg",
+        "/assets/product-624189-1.jpg"
+      ],
+      "sizes": ["S", "M", "L", "XL", "XXL"],
+      "colors": ["Original"],
+      "stock": 12,
+      "material": "See product description",
+      "description": "A menswear pick for your everyday collection. Explore the images and select your preferred option. This is a sample catalog item for the local storefront.",
+      "source": "https://www.meesho.com/zeffit-mens-printed-navy-blue-thermals/p/2l84g"
+    },
+    {
+      "id": "24409006",
+      "name": "Elegant Glamarous Men Trousers",
+      "category": "Menswear",
+      "price": 672,
+      "rating": 4.2,
+      "reviews": 9741,
+      "images": [
+        "/assets/product-24409006-0.jpg",
+        "/assets/product-24409006-1.jpg"
+      ],
+      "sizes": ["S", "M", "L", "XL", "XXL"],
+      "colors": ["Original"],
+      "stock": 12,
+      "material": "See product description",
+      "description": "A menswear pick for your everyday collection. Explore the images and select your preferred option. This is a sample catalog item for the local storefront.",
+      "source": "https://www.meesho.com/ardlor-mens-regular-fit-cotton-blend-formal-solid-trouser-pack-of-2-trouser-for-men-formal-trouser-for-men-casual-trouser-for-men-trouser-pant-solid-trouser/p/1f2sss"
+    },
+    {
+      "id": "358792",
+      "name": "Stylish Premium Cotton Men's Shirts",
+      "category": "Menswear",
+      "price": 248,
+      "rating": 3.8,
+      "reviews": 28920,
+      "images": [
+        "/assets/product-358792-0.jpg",
+        "/assets/product-358792-1.jpg"
+      ],
+      "sizes": ["S", "M", "L", "XL", "XXL"],
+      "colors": ["Original"],
+      "stock": 12,
+      "material": "See product description",
+      "description": "A menswear pick for your everyday collection. Explore the images and select your preferred option. This is a sample catalog item for the local storefront.",
+      "source": "https://www.meesho.com/frekman-stylish-cotton-blend-check-mens-shirt-pack-of-1/p/1kv4b"
+    },
+    {
+      "id": "3702062",
+      "name": "Trendy Glamorous Men Shirts",
+      "category": "Menswear",
+      "price": 248,
+      "rating": 3.8,
+      "reviews": 11838,
+      "images": [
+        "/assets/product-3702062-0.jpg",
+        "/assets/product-3702062-1.jpg"
+      ],
+      "sizes": ["S", "M", "L", "XL", "XXL"],
+      "colors": ["Original"],
+      "stock": 12,
+      "material": "See product description",
+      "description": "A menswear pick for your everyday collection. Explore the images and select your preferred option. This is a sample catalog item for the local storefront.",
+      "source": "https://www.meesho.com/fatty-mouse-mens-shirts/p/auq8a"
+    },
+    {
+      "id": "78649615",
+      "name": "Relaxed Fashionable Men Sports Shoes",
+      "category": "Footwear",
+      "price": 542,
+      "rating": 4,
+      "reviews": 14639,
+      "images": [
+        "/assets/product-78649615-0.jpg",
+        "/assets/product-78649615-1.jpg"
+      ],
+      "sizes": ["6", "7", "8", "9"],
+      "colors": ["Original"],
+      "stock": 12,
+      "material": "See product description",
+      "description": "A footwear pick for your everyday collection. Explore the images and select your preferred option. This is a sample catalog item for the local storefront.",
+      "source": "https://www.meesho.com/birde-stylish-comfortable-walking-wear-sports-shoe-for-mens/p/4ew7mf"
+    },
+    {
+      "id": "156653622",
+      "name": "Modern Men Sneakers",
+      "category": "Footwear",
+      "price": 500,
+      "rating": 4,
+      "reviews": 4030,
+      "images": ["/assets/product-156653622-0.jpg"],
+      "sizes": ["6", "7", "8", "9"],
+      "colors": ["Original"],
+      "stock": 12,
+      "material": "Brand: Layasa",
+      "description": "A footwear pick for your everyday collection. Explore the images and select your preferred option. This is a sample catalog item for the local storefront.",
+      "source": "https://www.meesho.com/layasa-new-fashion-sneaker-shoes-sport-shoes-walking-shoes-running-shoes-daily-wear-shoes-comfortable-shoes-for-men/p/82ncd1"
+    },
+    {
+      "id": "61570886",
+      "name": "Fashionate Women Sport Shoes",
+      "category": "Footwear",
+      "price": 284,
+      "rating": 4.2,
+      "reviews": 9942,
+      "images": [
+        "/assets/product-61570886-0.jpg",
+        "/assets/product-61570886-1.jpg"
+      ],
+      "sizes": ["6", "7", "8", "9"],
+      "colors": ["Original"],
+      "stock": 12,
+      "material": "See product description",
+      "description": "A footwear pick for your everyday collection. Explore the images and select your preferred option. This is a sample catalog item for the local storefront.",
+      "source": "https://www.meesho.com/women-sports-and-running-shoes/p/3ctmxo"
+    },
+    {
+      "id": "119747109",
+      "name": "Latest Trendy Men Flip Flops",
+      "category": "Footwear",
+      "price": 227,
+      "rating": 3.8,
+      "reviews": 3766,
+      "images": ["/assets/product-119747109-0.jpg"],
+      "sizes": ["6", "7", "8", "9"],
+      "colors": ["Original"],
+      "stock": 12,
+      "material": "Material: EVA",
+      "description": "A footwear pick for your everyday collection. Explore the images and select your preferred option. This is a sample catalog item for the local storefront.",
+      "source": "https://www.meesho.com/mens-light-comfortable-and-stylish-slipper/p/6ql3nn"
+    },
+    {
+      "id": "146682863",
+      "name": "Wonderful Aprons",
+      "category": "Home Decor",
+      "price": 111,
+      "rating": 4,
+      "reviews": 43198,
+      "images": ["/assets/product-146682863-0.jpg"],
+      "sizes": ["Free Size"],
+      "colors": ["Original"],
+      "stock": 12,
+      "material": "See product description",
+      "description": "A home decor pick for your everyday collection. Explore the images and select your preferred option. This is a sample catalog item for the local storefront.",
+      "source": "https://www.meesho.com/kitchen-apron-cute-bear-with-center-pocket-hand-towel-women-and-men-chef-cooking-cute-unisex-apron-washable-pvc-waterproofpack-1/p/7s8q2d"
+    },
+    {
+      "id": "184461552",
+      "name": "Modern Aprons",
+      "category": "Home Decor",
+      "price": 114,
+      "rating": 4.2,
+      "reviews": 0,
+      "images": ["/assets/product-184461552-0.jpg"],
+      "sizes": ["Free Size"],
+      "colors": ["Original"],
+      "stock": 12,
+      "material": "See product description",
+      "description": "A home decor pick for your everyday collection. Explore the images and select your preferred option. This is a sample catalog item for the local storefront.",
+      "source": "https://www.meesho.com/1-pcs-multi-coloer-waterproof-kitchen-apron-for-women-with-big-front-pocket-hand-wiping-towel-comfortable-wear-resistant-chef-apron-for-cooking-one-size-fits-most-1-pcs/p/8w8jqg"
+    },
+    {
+      "id": "131647721",
+      "name": "Fancy Bedsheets",
+      "category": "Home Decor",
+      "price": 247,
+      "rating": 4.1,
+      "reviews": 744,
+      "images": ["/assets/product-131647721-0.jpg"],
+      "sizes": ["Free Size"],
+      "colors": ["Original"],
+      "stock": 12,
+      "material": "Wool",
+      "description": "A home decor pick for your everyday collection. Explore the images and select your preferred option. This is a sample catalog item for the local storefront.",
+      "source": "https://www.meesho.com/winter-woollen-double-bedsheet-with-2-pillow-cover-polo/p/79s243"
+    },
+    {
+      "id": "121897381",
+      "name": "Graceful Fancy Doormats",
+      "category": "Home Decor",
+      "price": 167,
+      "rating": 4,
+      "reviews": 7736,
+      "images": ["/assets/product-121897381-0.jpg"],
+      "sizes": ["Free Size"],
+      "colors": ["Original"],
+      "stock": 12,
+      "material": "Material: Cotton",
+      "description": "A home decor pick for your everyday collection. Explore the images and select your preferred option. This is a sample catalog item for the local storefront.",
+      "source": "https://www.meesho.com/doormat-floormat-kitchen-mat/p/6ub2fi"
+    }
+  ]
+}
