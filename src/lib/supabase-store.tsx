@@ -26,6 +26,8 @@ import {
   type PaymentStatus,
   type OrderStatus,
   type Profile,
+  type PublicResellerShop,
+  type ResellerDashboard,
   type Review,
   type Store,
 } from "./store-context";
@@ -181,6 +183,25 @@ export function SupabaseStoreProvider({ children }: { children: ReactNode }) {
   const [error, setError] = useState("");
   const [storageError, setStorageError] = useState(false);
   const [notice, setNotice] = useState("");
+  const [resellerMode, setResellerMode] = useState(false);
+  const [activeShopSlug, setActiveShopSlugState] = useState<string | null>(
+    () => {
+      try {
+        return localStorage.getItem("meesho-active-shop") || null;
+      } catch {
+        return null;
+      }
+    },
+  );
+  function setActiveShopSlug(slug: string | null) {
+    setActiveShopSlugState(slug);
+    try {
+      if (slug) localStorage.setItem("meesho-active-shop", slug);
+      else localStorage.removeItem("meesho-active-shop");
+    } catch {
+      /* Ignore storage failure */
+    }
+  }
   const [pendingCount, setPendingCount] = useState(0);
   const [retry, setRetry] = useState(0);
   const queue = useRef<Promise<void>>(Promise.resolve());
@@ -339,6 +360,15 @@ export function SupabaseStoreProvider({ children }: { children: ReactNode }) {
     wishlist,
     addresses,
     orders,
+    resellerMode,
+    activeShopSlug,
+    toggleResellerMode() {
+      setResellerMode((prev) => {
+        toast(prev ? "Reseller Mode off" : "Reseller Mode on");
+        return !prev;
+      });
+    },
+    setActiveShopSlug,
     notice,
     storageError,
     toast,
@@ -557,17 +587,20 @@ export function SupabaseStoreProvider({ children }: { children: ReactNode }) {
       }
       return data as CouponResult;
     },
-    async placeOrder(addressId, paymentMethod, paymentRef, couponCode) {
+    async placeOrder(addressId, paymentMethod, paymentRef, couponCode, shopSlug) {
       const user = userRef.current;
       if (!user) throw new Error("Please log in to place an order.");
       await queue.current;
+      const effectiveShop = (shopSlug ?? activeShopSlug)?.trim() || null;
       const { data, error } = await db.rpc("place_order", {
         p_address_id: addressId,
         p_payment_method: paymentMethod,
         p_payment_ref: paymentRef || null,
         p_coupon_code: couponCode?.trim() || null,
+        p_shop_slug: effectiveShop,
       });
       if (error) throw new Error(error.message);
+      setActiveShopSlug(null);
       const result = data as { id: string; orderNumber: string };
       void catalog.refetch();
       const loaded = await loadAccount(user, productsRef.current);
@@ -647,6 +680,112 @@ export function SupabaseStoreProvider({ children }: { children: ReactNode }) {
         .eq("user_id", user.id);
       if (error) throw new Error(error.message);
       toast("Review removed");
+    },
+    async getResellerDashboard(): Promise<ResellerDashboard | null> {
+      const user = userRef.current;
+      if (!user) return null;
+      const { data, error } = await db.rpc("get_my_reseller_dashboard");
+      if (error) throw new Error(error.message);
+      return (data as ResellerDashboard | null) || null;
+    },
+    async saveResellerShop({ shopName, slug, bio }) {
+      const user = userRef.current;
+      if (!user) throw new Error("Please log in to manage your shop.");
+      const { error } = await db.rpc("upsert_reseller_shop", {
+        p_shop_name: shopName,
+        p_slug: slug,
+        p_bio: bio,
+      });
+      if (error) throw new Error(error.message);
+      toast("Shop saved");
+    },
+    async upsertResellerItem(productId, margin) {
+      const user = userRef.current;
+      if (!user) throw new Error("Please log in first.");
+      const { error } = await db.rpc("upsert_reseller_item", {
+        p_product_id: productId,
+        p_margin: Math.round(margin),
+      });
+      if (error) throw new Error(error.message);
+      toast("Added to your shop");
+    },
+    async removeResellerItem(productId) {
+      const user = userRef.current;
+      if (!user) throw new Error("Please log in again.");
+      const { data: shop, error: shopError } = await db
+        .from("reseller_shops")
+        .select("id")
+        .eq("owner_id", user.id)
+        .single();
+      if (shopError || !shop)
+        throw new Error(shopError?.message || "Shop not found.");
+      const { error } = await db
+        .from("reseller_shop_items")
+        .delete()
+        .eq("shop_id", shop.id)
+        .eq("product_id", productId);
+      if (error) throw new Error(error.message);
+      toast("Removed from your shop");
+    },
+    async getPublicResellerShop(
+      slug,
+      trackView = true,
+    ): Promise<PublicResellerShop | null> {
+      const { data, error } = await db.rpc("get_public_reseller_shop", {
+        p_slug: slug,
+        p_track_view: trackView,
+      });
+      if (error) throw new Error(error.message);
+      if (!data) return null;
+      const raw = data as {
+        id: string;
+        shopName: string;
+        slug: string;
+        bio: string;
+        isDemo: boolean;
+        products: Array<{
+          id: string;
+          name: string;
+          category: string;
+          description: string;
+          material: string;
+          price: number;
+          images: string[];
+          rating: number;
+          reviews: number;
+          variants: Array<{
+            id: string;
+            size: string;
+            color: string;
+            stock: number;
+          }>;
+        }>;
+      };
+      return {
+        id: raw.id,
+        shopName: raw.shopName,
+        slug: raw.slug,
+        bio: raw.bio,
+        isDemo: raw.isDemo,
+        products: (raw.products || []).map(
+          (p): Product => ({
+            id: p.id,
+            name: p.name,
+            category: p.category,
+            description: p.description,
+            material: p.material,
+            price: p.price,
+            images: p.images,
+            rating: Number(p.rating),
+            reviews: p.reviews,
+            sizes: [...new Set(p.variants.map((v) => v.size))],
+            colors: [...new Set(p.variants.map((v) => v.color))],
+            stock: Math.max(0, ...p.variants.map((v) => v.stock)),
+            variants: p.variants,
+            source: "",
+          }),
+        ),
+      };
     },
     async requestPasswordReset(email) {
       const { error } = await db.auth.resetPasswordForEmail(

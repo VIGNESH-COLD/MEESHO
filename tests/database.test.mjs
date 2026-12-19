@@ -19,6 +19,7 @@ test("Postgres migrations enforce account isolation, stock limits and idempotent
       "002_account_sync.sql",
       "003_checkout_orders.sql",
       "004_reviews_and_coupons.sql",
+      "005_reseller_mode.sql",
     ])
       await db.exec(
         await fs.readFile(
@@ -32,6 +33,22 @@ test("Postgres migrations enforce account isolation, stock limits and idempotent
         "utf8",
       ),
     );
+    // In live Supabase products exist before 005 runs; populate the demo showcase items after seed.sql in PGlite.
+    await db.exec(`
+      insert into public.reseller_shop_items (shop_id, product_id, margin)
+      select s.id, p.id, v.margin
+      from public.reseller_shops s
+      join (
+        select id, row_number() over (order by rating desc, id) as rn
+        from public.products
+        where active
+        limit 6
+      ) p on true
+      join (values (1, 120), (2, 150), (3, 99), (4, 180), (5, 110), (6, 140)) as v(rn, margin)
+        on v.rn = p.rn
+      where s.slug = 'priya-styles'
+      on conflict (shop_id, product_id) do nothing;
+    `);
     await db.query(
       "insert into auth.users(id,raw_user_meta_data) values($1,$3),($2,$3)",
       [alice, bob, JSON.stringify({ name: "Shopper" })],
@@ -300,6 +317,80 @@ test("Postgres migrations enforce account isolation, stock limits and idempotent
       ]),
     );
     assert.equal(bobDelete.rows.length, 0);
+
+    // Reseller Mode privacy, public RPC, profit attribution, and cancellation reversal
+    await assert.rejects(
+      as(null, (tx) => tx.query("select * from public.reseller_shop_items"), "anon"),
+      /permission denied/i,
+    );
+    const demoShop = (
+      await as(null, (tx) =>
+        tx.query("select public.get_public_reseller_shop('priya-styles', true) as s"),
+      "anon",
+      )
+    ).rows[0].s;
+    assert.equal(demoShop.slug, "priya-styles");
+    assert.equal(demoShop.products.length, 6);
+    assert.equal("margin" in demoShop.products[0], false);
+    assert.equal("basePrice" in demoShop.products[0], false);
+    assert.equal("totalProfit" in demoShop, false);
+
+    await as(alice, (tx) =>
+      tx.query("select public.upsert_reseller_shop('Alice Finds', 'alice-finds', 'My picks')"),
+    );
+    await as(alice, (tx) =>
+      tx.query("select public.upsert_reseller_item($1, 150)", [variant.product_id]),
+    );
+    const bobReadItems = await as(bob, (tx) =>
+      tx.query("select * from public.reseller_shop_items"),
+    );
+    assert.equal(bobReadItems.rows.length, 0);
+    const basePrice = (
+      await db.query("select price from public.products where id=$1", [
+        variant.product_id,
+      ])
+    ).rows[0].price;
+    const alicePublic = (
+      await as(bob, (tx) =>
+        tx.query("select public.get_public_reseller_shop('alice-finds', true) as s"),
+      )
+    ).rows[0].s;
+    assert.equal(alicePublic.products[0].price, basePrice + 150);
+
+    const bobAddr = (
+      await as(bob, (tx) =>
+        tx.query(
+          "insert into public.addresses(user_id,full_name,phone,line1,city,state,pincode,is_default) values($1,'Bob','9876543211','44 Park St','Kolkata','WB','700016',true) returning id",
+          [bob],
+        ),
+      )
+    ).rows[0];
+    await as(bob, (tx) => change(tx, 2));
+    const shopOrder = (
+      await as(bob, (tx) =>
+        tx.query("select public.place_order($1,'cod',null,null,'alice-finds') as r", [
+          bobAddr.id,
+        ]),
+      )
+    ).rows[0].r;
+    const dashAfterOrder = (
+      await as(alice, (tx) =>
+        tx.query("select public.get_my_reseller_dashboard() as d"),
+      )
+    ).rows[0].d;
+    assert.equal(dashAfterOrder.ordersCount, 1);
+    assert.equal(dashAfterOrder.totalProfit, 300);
+
+    await as(bob, (tx) =>
+      tx.query("select public.cancel_order($1)", [shopOrder.id]),
+    );
+    const dashAfterCancel = (
+      await as(alice, (tx) =>
+        tx.query("select public.get_my_reseller_dashboard() as d"),
+      )
+    ).rows[0].d;
+    assert.equal(dashAfterCancel.ordersCount, 0);
+    assert.equal(dashAfterCancel.totalProfit, 0);
   } finally {
     await db.close();
   }

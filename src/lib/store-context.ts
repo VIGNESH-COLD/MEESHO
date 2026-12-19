@@ -44,6 +44,43 @@ export type Review = {
   comment: string;
   createdAt: string;
 };
+export type ResellerShopItem = {
+  id: string;
+  productId: string;
+  productName: string;
+  category: string;
+  image: string;
+  basePrice: number;
+  margin: number;
+  customerPrice: number;
+  addedAt: string;
+};
+export type ResellerOrder = {
+  id: string;
+  orderNumber: string;
+  profit: number;
+  status: "active" | "cancelled";
+  createdAt: string;
+};
+export type ResellerDashboard = {
+  id: string;
+  shopName: string;
+  slug: string;
+  bio: string;
+  views: number;
+  ordersCount: number;
+  totalProfit: number;
+  items: ResellerShopItem[];
+  orders: ResellerOrder[];
+};
+export type PublicResellerShop = {
+  id: string;
+  shopName: string;
+  slug: string;
+  bio: string;
+  isDemo: boolean;
+  products: Product[];
+};
 export type OrderItem = {
   id: string;
   productId: string;
@@ -85,6 +122,10 @@ export type Store = {
   wishlist: string[];
   addresses: Address[];
   orders: Order[];
+  resellerMode: boolean;
+  activeShopSlug: string | null;
+  toggleResellerMode: () => void;
+  setActiveShopSlug: (slug: string | null) => void;
   notice: string;
   storageError: boolean;
   toast: (message: string) => void;
@@ -102,6 +143,7 @@ export type Store = {
     paymentMethod: PaymentMethod,
     paymentRef?: string,
     couponCode?: string,
+    shopSlug?: string | null,
   ) => Promise<{ id: string; orderNumber: string }>;
   cancelOrder: (orderId: string) => Promise<void>;
   getReviews: (productId: string) => Promise<Review[]>;
@@ -110,6 +152,18 @@ export type Store = {
     input: { rating: number; title: string; comment: string },
   ) => Promise<void>;
   deleteReview: (reviewId: string) => Promise<void>;
+  getResellerDashboard: () => Promise<ResellerDashboard | null>;
+  saveResellerShop: (input: {
+    shopName: string;
+    slug: string;
+    bio: string;
+  }) => Promise<void>;
+  upsertResellerItem: (productId: string, margin: number) => Promise<void>;
+  removeResellerItem: (productId: string) => Promise<void>;
+  getPublicResellerShop: (
+    slug: string,
+    trackView?: boolean,
+  ) => Promise<PublicResellerShop | null>;
   requestPasswordReset: (email: string) => Promise<void>;
   updatePassword: (password: string) => Promise<void>;
   signup: (

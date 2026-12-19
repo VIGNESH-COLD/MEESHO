@@ -5,6 +5,9 @@ import {
   type CouponResult,
   type Order,
   type Profile,
+  type PublicResellerShop,
+  type ResellerDashboard,
+  type ResellerOrder,
   type Review,
   type Store,
 } from "./store-context";
@@ -67,6 +70,41 @@ function evalDemoCoupon(rawCode: string, subtotal: number): CouponResult {
   };
 }
 
+type StoredShop = {
+  id: string;
+  ownerId: string | null;
+  shopName: string;
+  slug: string;
+  bio: string;
+  isDemo: boolean;
+  views: number;
+  ordersCount: number;
+  totalProfit: number;
+  items: Array<{ id: string; productId: string; margin: number; addedAt: string }>;
+  orders: ResellerOrder[];
+};
+const SEED_DEMO_SHOP: StoredShop = {
+  id: "demo-priya-styles",
+  ownerId: null,
+  shopName: "Priya Styles",
+  slug: "priya-styles",
+  bio: "Curated ethnic wear, festive kurtis, and everyday favourites handpicked by Priya.",
+  isDemo: true,
+  views: 142,
+  ordersCount: 0,
+  totalProfit: 0,
+  items: products
+    .slice()
+    .sort((a, b) => b.rating - a.rating)
+    .slice(0, 6)
+    .map((p, i) => ({
+      id: `demo-item-${i}`,
+      productId: p.id,
+      margin: [120, 150, 99, 180, 110, 140][i] || 100,
+      addedAt: new Date(Date.now() - i * 86400000).toISOString(),
+    })),
+  orders: [],
+};
 type Account = Profile & { salt: string; hash: string };
 type Data = {
   version: 1;
@@ -77,6 +115,7 @@ type Data = {
   addresses: Record<string, Address[]>;
   orders: Record<string, Order[]>;
   reviews: Review[];
+  shops: StoredShop[];
 };
 const blank: Data = {
   version: 1,
@@ -87,6 +126,7 @@ const blank: Data = {
   addresses: {},
   orders: {},
   reviews: [],
+  shops: [SEED_DEMO_SHOP],
 };
 function read(): Data {
   try {
@@ -102,6 +142,10 @@ function read(): Data {
         addresses: value.addresses || {},
         orders: value.orders || {},
         reviews: Array.isArray(value.reviews) ? value.reviews : [],
+        shops:
+          Array.isArray(value.shops) && value.shops.length
+            ? value.shops
+            : [SEED_DEMO_SHOP],
       };
   } catch {
     /* A new session can recover from a corrupt or unavailable store. */
@@ -134,6 +178,25 @@ export function DemoStoreProvider({ children }: { children: ReactNode }) {
   const [data, setData] = useState<Data>(read);
   const [notice, setNotice] = useState("");
   const [storageError, setStorageError] = useState(false);
+  const [resellerMode, setResellerMode] = useState(false);
+  const [activeShopSlug, setActiveShopSlugState] = useState<string | null>(
+    () => {
+      try {
+        return localStorage.getItem("meesho-active-shop") || null;
+      } catch {
+        return null;
+      }
+    },
+  );
+  function setActiveShopSlug(slug: string | null) {
+    setActiveShopSlugState(slug);
+    try {
+      if (slug) localStorage.setItem("meesho-active-shop", slug);
+      else localStorage.removeItem("meesho-active-shop");
+    } catch {
+      /* Ignore storage failure */
+    }
+  }
   const profile = data.accounts.find((a) => a.id === data.currentId) || null;
   const owner = profile?.id || "guest";
   const cart = data.carts[owner] || [];
@@ -197,6 +260,15 @@ export function DemoStoreProvider({ children }: { children: ReactNode }) {
     wishlist,
     addresses,
     orders,
+    resellerMode,
+    activeShopSlug,
+    toggleResellerMode() {
+      setResellerMode((prev) => {
+        toast(prev ? "Reseller Mode off" : "Reseller Mode on");
+        return !prev;
+      });
+    },
+    setActiveShopSlug,
     notice,
     storageError,
     toast,
@@ -336,7 +408,7 @@ export function DemoStoreProvider({ children }: { children: ReactNode }) {
     async validateCoupon(code, subtotal) {
       return evalDemoCoupon(code, subtotal);
     },
-    async placeOrder(addressId, paymentMethod, paymentRef, couponCode) {
+    async placeOrder(addressId, paymentMethod, paymentRef, couponCode, shopSlug) {
       if (!profile) throw new Error("Please log in to place an order.");
       const addr = (data.addresses[owner] || []).find(
         (a) => a.id === addressId,
@@ -344,9 +416,19 @@ export function DemoStoreProvider({ children }: { children: ReactNode }) {
       if (!addr) throw new Error("Choose a valid delivery address.");
       const currentCart = data.carts[owner] || [];
       if (!currentCart.length) throw new Error("Your cart is empty.");
+      const targetSlug = (shopSlug ?? activeShopSlug)?.trim().toLowerCase() || null;
+      const shop = targetSlug
+        ? data.shops.find((s) => s.slug === targetSlug)
+        : undefined;
+      let orderProfit = 0;
       const items = currentCart.map((row) => {
         const product = findProduct(row.productId);
         if (!product) throw new Error("A product in your cart is unavailable.");
+        const margin = shop
+          ? shop.items.find((i) => i.productId === product.id)?.margin || 0
+          : 0;
+        const unitPrice = product.price + margin;
+        orderProfit += margin * row.quantity;
         return {
           id: crypto.randomUUID(),
           productId: product.id,
@@ -354,9 +436,9 @@ export function DemoStoreProvider({ children }: { children: ReactNode }) {
           image: product.images[0] || "",
           size: row.size,
           color: row.color,
-          unitPrice: product.price,
+          unitPrice,
           quantity: row.quantity,
-          lineTotal: product.price * row.quantity,
+          lineTotal: unitPrice * row.quantity,
         };
       });
       const subtotal = items.reduce((sum, i) => sum + i.lineTotal, 0);
@@ -397,29 +479,227 @@ export function DemoStoreProvider({ children }: { children: ReactNode }) {
         ...p,
         carts: { ...p.carts, [owner]: [] },
         orders: { ...p.orders, [owner]: [order, ...(p.orders[owner] || [])] },
+        shops:
+          shop && orderProfit > 0
+            ? p.shops.map((s) =>
+                s.id === shop.id
+                  ? {
+                      ...s,
+                      ordersCount: s.ordersCount + 1,
+                      totalProfit: s.totalProfit + orderProfit,
+                      orders: [
+                        {
+                          id: order.id,
+                          orderNumber: order.orderNumber,
+                          profit: orderProfit,
+                          status: "active",
+                          createdAt: order.createdAt,
+                        },
+                        ...s.orders,
+                      ],
+                    }
+                  : s,
+              )
+            : p.shops,
       }));
+      setActiveShopSlug(null);
       toast(`Order ${order.orderNumber} placed`);
       return { id: order.id, orderNumber: order.orderNumber };
     },
     async cancelOrder(orderId) {
+      commit((p) => {
+        const ord = (p.orders[owner] || []).find((o) => o.id === orderId);
+        const orderNumber = ord?.orderNumber;
+        return {
+          ...p,
+          orders: {
+            ...p.orders,
+            [owner]: (p.orders[owner] || []).map((o) =>
+              o.id === orderId && o.status !== "cancelled"
+                ? {
+                    ...o,
+                    status: "cancelled",
+                    paymentStatus:
+                      o.paymentStatus === "paid" ? "refunded" : o.paymentStatus,
+                    cancelledAt: new Date().toISOString(),
+                  }
+                : o,
+            ),
+          },
+          shops: orderNumber
+            ? p.shops.map((s) => {
+                const match = s.orders.find(
+                  (ro) => ro.orderNumber === orderNumber && ro.status === "active",
+                );
+                if (!match) return s;
+                return {
+                  ...s,
+                  ordersCount: Math.max(0, s.ordersCount - 1),
+                  totalProfit: Math.max(0, s.totalProfit - match.profit),
+                  orders: s.orders.map((ro) =>
+                    ro.id === match.id ? { ...ro, status: "cancelled" } : ro,
+                  ),
+                };
+              })
+            : p.shops,
+        };
+      });
+      toast("Order cancelled");
+    },
+    async getResellerDashboard(): Promise<ResellerDashboard | null> {
+      if (!profile) return null;
+      const shop = data.shops.find((s) => s.ownerId === profile.id);
+      if (!shop) return null;
+      return {
+        id: shop.id,
+        shopName: shop.shopName,
+        slug: shop.slug,
+        bio: shop.bio,
+        views: shop.views,
+        ordersCount: shop.ordersCount,
+        totalProfit: shop.totalProfit,
+        items: shop.items.flatMap((item) => {
+          const p = findProduct(item.productId);
+          return p
+            ? [
+                {
+                  id: item.id,
+                  productId: p.id,
+                  productName: p.name,
+                  category: p.category,
+                  image: p.images[0] || "",
+                  basePrice: p.price,
+                  margin: item.margin,
+                  customerPrice: p.price + item.margin,
+                  addedAt: item.addedAt,
+                },
+              ]
+            : [];
+        }),
+        orders: shop.orders,
+      };
+    },
+    async saveResellerShop({ shopName, slug, bio }) {
+      if (!profile) throw new Error("Please log in to manage your shop.");
+      const cleanName = shopName.trim();
+      const cleanSlug = slug.trim().toLowerCase();
+      if (cleanName.length < 2 || cleanName.length > 70)
+        throw new Error("Shop name must be between 2 and 70 characters.");
+      if (!/^[a-z0-9][a-z0-9-]{1,48}[a-z0-9]$/.test(cleanSlug))
+        throw new Error(
+          "Shop link must be 3–50 lowercase letters, numbers, or hyphens.",
+        );
+      if (
+        data.shops.some(
+          (s) => s.slug === cleanSlug && s.ownerId !== profile.id,
+        )
+      )
+        throw new Error("That shop link is already taken. Try another one.");
+      commit((p) => {
+        const existing = p.shops.find((s) => s.ownerId === profile.id);
+        if (existing) {
+          return {
+            ...p,
+            shops: p.shops.map((s) =>
+              s.id === existing.id
+                ? { ...s, shopName: cleanName, slug: cleanSlug, bio: bio.trim() }
+                : s,
+            ),
+          };
+        }
+        return {
+          ...p,
+          shops: [
+            ...p.shops,
+            {
+              id: crypto.randomUUID(),
+              ownerId: profile.id,
+              shopName: cleanName,
+              slug: cleanSlug,
+              bio: bio.trim(),
+              isDemo: false,
+              views: 0,
+              ordersCount: 0,
+              totalProfit: 0,
+              items: [],
+              orders: [],
+            },
+          ],
+        };
+      });
+      toast("Shop saved");
+    },
+    async upsertResellerItem(productId, margin) {
+      if (!profile) throw new Error("Please log in first.");
+      if (!Number.isFinite(margin) || margin < 0 || margin > 50000)
+        throw new Error("Enter a margin between ₹0 and ₹50,000.");
+      const shop = data.shops.find((s) => s.ownerId === profile.id);
+      if (!shop) throw new Error("Create your reseller shop first.");
       commit((p) => ({
         ...p,
-        orders: {
-          ...p.orders,
-          [owner]: (p.orders[owner] || []).map((o) =>
-            o.id === orderId && o.status !== "cancelled"
-              ? {
-                  ...o,
-                  status: "cancelled",
-                  paymentStatus:
-                    o.paymentStatus === "paid" ? "refunded" : o.paymentStatus,
-                  cancelledAt: new Date().toISOString(),
-                }
-              : o,
-          ),
-        },
+        shops: p.shops.map((s) => {
+          if (s.id !== shop.id) return s;
+          const exists = s.items.some((i) => i.productId === productId);
+          return {
+            ...s,
+            items: exists
+              ? s.items.map((i) =>
+                  i.productId === productId
+                    ? { ...i, margin: Math.round(margin) }
+                    : i,
+                )
+              : [
+                  {
+                    id: crypto.randomUUID(),
+                    productId,
+                    margin: Math.round(margin),
+                    addedAt: new Date().toISOString(),
+                  },
+                  ...s.items,
+                ],
+          };
+        }),
       }));
-      toast("Order cancelled");
+      toast("Added to your shop");
+    },
+    async removeResellerItem(productId) {
+      if (!profile) return;
+      commit((p) => ({
+        ...p,
+        shops: p.shops.map((s) =>
+          s.ownerId === profile.id
+            ? { ...s, items: s.items.filter((i) => i.productId !== productId) }
+            : s,
+        ),
+      }));
+      toast("Removed from your shop");
+    },
+    async getPublicResellerShop(
+      slug,
+      trackView = true,
+    ): Promise<PublicResellerShop | null> {
+      const clean = slug.trim().toLowerCase();
+      const shop = data.shops.find((s) => s.slug === clean);
+      if (!shop) return null;
+      if (trackView) {
+        commit((p) => ({
+          ...p,
+          shops: p.shops.map((s) =>
+            s.id === shop.id ? { ...s, views: s.views + 1 } : s,
+          ),
+        }));
+      }
+      return {
+        id: shop.id,
+        shopName: shop.shopName,
+        slug: shop.slug,
+        bio: shop.bio,
+        isDemo: shop.isDemo,
+        products: shop.items.flatMap((item) => {
+          const p = findProduct(item.productId);
+          return p ? [{ ...p, price: p.price + item.margin }] : [];
+        }),
+      };
     },
     async getReviews(productId) {
       return (data.reviews || [])

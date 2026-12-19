@@ -21,7 +21,9 @@ import {
   Check,
   ChevronDown,
   ChevronRight,
+  Copy,
   CreditCard,
+  ExternalLink,
   Heart,
   LogOut,
   MapPin,
@@ -29,6 +31,7 @@ import {
   Package,
   Plus,
   Search,
+  Share2,
   ShieldCheck,
   ShoppingBag,
   ShoppingCart,
@@ -36,7 +39,9 @@ import {
   Smartphone,
   Sparkles,
   Star,
+  Store as StoreIcon,
   Trash2,
+  TrendingUp,
   Truck,
   UserRound,
   Wallet,
@@ -57,8 +62,15 @@ import {
   type CouponResult,
   type Order,
   type PaymentMethod,
+  type PublicResellerShop,
+  type ResellerDashboard,
   type Review,
 } from "./lib/store-context";
+import { createContext, useContext } from "react";
+
+const ResellerModalContext = createContext<(product: Product) => void>(
+  () => {},
+);
 
 const client = new QueryClient();
 const categoryUrl = (name: string) => `/?category=${encodeURIComponent(name)}`;
@@ -72,7 +84,14 @@ function ScrollReset() {
   return null;
 }
 function Header() {
-  const { profile, cart, wishlist, backend } = useStore();
+  const {
+    profile,
+    cart,
+    wishlist,
+    backend,
+    resellerMode,
+    toggleResellerMode,
+  } = useStore();
   const navigate = useNavigate();
   const location = useLocation();
   const [search, setSearch] = useState(
@@ -89,7 +108,11 @@ function Header() {
         {backend === "supabase"
           ? "A little Meesho magic. Your favourites, connected."
           : "A little Meesho magic, built locally."}{" "}
-        <span>Sample store · No real orders</span>
+        <span>
+          <Link to="/shop/priya-styles" className="demo-shop-link">
+            Preview demo shop: Priya Styles →
+          </Link>
+        </span>
       </div>
       <header className="site-header">
         <div className="header-inner">
@@ -117,12 +140,22 @@ function Header() {
               Search
             </button>
           </form>
-          <div className="header-tagline">
-            Find your next
-            <br />
-            <strong>little favourite.</strong>
-          </div>
+          <button
+            type="button"
+            className={`reseller-toggle ${resellerMode ? "active" : ""}`}
+            aria-pressed={resellerMode}
+            onClick={toggleResellerMode}
+          >
+            <StoreIcon size={16} />
+            <span>{resellerMode ? "Reseller ON" : "Reseller Mode"}</span>
+          </button>
           <nav className="account-nav" aria-label="Your account">
+            {resellerMode && (
+              <NavLink to="/reseller">
+                <TrendingUp size={22} />
+                <span>My Shop</span>
+              </NavLink>
+            )}
             <NavLink to="/profile">
               <UserRound size={22} />
               <span>{profile ? profile.name.split(" ")[0] : "Profile"}</span>
@@ -167,6 +200,8 @@ function Footer() {
       <div>
         <strong>Make yourself at home</strong>
         <Link to="/">Explore products</Link>
+        <Link to="/reseller">Reseller dashboard</Link>
+        <Link to="/shop/priya-styles">Demo shop: Priya Styles</Link>
         <Link to="/wishlist">Your wishlist</Link>
         <Link to="/profile">Your profile</Link>
       </div>
@@ -181,7 +216,8 @@ function Footer() {
   );
 }
 function ProductCard({ product: p }: { product: Product }) {
-  const { wishlist, toggleWish, pending } = useStore();
+  const { wishlist, toggleWish, pending, resellerMode } = useStore();
+  const openAddToShop = useContext(ResellerModalContext);
   const saved = wishlist.includes(p.id);
   return (
     <article className="product-card">
@@ -220,6 +256,15 @@ function ProductCard({ product: p }: { product: Product }) {
           </span>
           <span>{p.reviews.toLocaleString("en-IN")} Reviews</span>
         </div>
+        {resellerMode && (
+          <button
+            type="button"
+            className="button secondary add-shop-btn"
+            onClick={() => openAddToShop(p)}
+          >
+            <StoreIcon size={14} /> Add to My Shop
+          </button>
+        )}
       </div>
     </article>
   );
@@ -976,6 +1021,29 @@ function WishlistPage() {
     </main>
   );
 }
+function useActiveShopPrices() {
+  const { activeShopSlug, getPublicResellerShop } = useStore();
+  const [shop, setShop] = useState<PublicResellerShop | null>(null);
+  useEffect(() => {
+    if (!activeShopSlug) return;
+    let active = true;
+    void getPublicResellerShop(activeShopSlug, false)
+      .then((res) => {
+        if (active) setShop(res);
+      })
+      .catch(() => {
+        if (active) setShop(null);
+      });
+    return () => {
+      active = false;
+    };
+  }, [activeShopSlug, getPublicResellerShop]);
+  const activeShop = activeShopSlug && shop?.slug === activeShopSlug ? shop : null;
+  const priceFor = (product: Product) =>
+    activeShop?.products.find((p) => p.id === product.id)?.price ??
+    product.price;
+  return { activeShop, priceFor };
+}
 function CartPage() {
   const {
     cart,
@@ -985,7 +1053,9 @@ function CartPage() {
     profile,
     products,
     pending,
+    setActiveShopSlug,
   } = useStore();
+  const { activeShop, priceFor } = useActiveShopPrices();
   const rows = cart
       .map((item) => ({
         item,
@@ -993,7 +1063,7 @@ function CartPage() {
       }))
       .filter((row) => row.p),
     total = rows.reduce(
-      (sum, { item, p }) => sum + p!.price * item.quantity,
+      (sum, { item, p }) => sum + priceFor(p!) * item.quantity,
       0,
     );
   return (
@@ -1016,6 +1086,21 @@ function CartPage() {
       {rows.length ? (
         <div className="cart-layout">
           <div>
+            {activeShop && (
+              <div className="inline-note shop-attribution-note">
+                <span>
+                  Shopping via <strong>{activeShop.shopName}</strong> (
+                  <Link to={`/shop/${activeShop.slug}`}>view shop</Link>)
+                </span>
+                <button
+                  type="button"
+                  className="text-link"
+                  onClick={() => setActiveShopSlug(null)}
+                >
+                  Clear
+                </button>
+              </div>
+            )}
             {!profile && (
               <div className="inline-note">
                 <Link to="/auth?next=/cart">Log in or sign up</Link> to merge
@@ -1035,7 +1120,7 @@ function CartPage() {
                     Size: <strong>{item.size}</strong> · Colour:{" "}
                     {item.color === "Original" ? "As shown" : item.color}
                   </p>
-                  <div className="price">{money(p!.price)}</div>
+                  <div className="price">{money(priceFor(p!))}</div>
                   <span className="delivery">Free Delivery</span>
                   <div className="cart-controls">
                     <div className="quantity">
@@ -1546,6 +1631,7 @@ function CheckoutPage() {
   const [couponBusy, setCouponBusy] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const { activeShop, priceFor } = useActiveShopPrices();
   const effectiveAddressId =
     addresses.some((a) => a.id === selectedAddress) ? selectedAddress : defaultId;
   const addingNewAddress = addresses.length === 0 || showNewAddress;
@@ -1565,7 +1651,10 @@ function CheckoutPage() {
   const rows = cart
     .map((item) => ({ item, p: products.find((p) => p.id === item.productId) }))
     .filter((row): row is { item: typeof row.item; p: Product } => !!row.p);
-  const total = rows.reduce((sum, { item, p }) => sum + p.price * item.quantity, 0);
+  const total = rows.reduce(
+    (sum, { item, p }) => sum + priceFor(p) * item.quantity,
+    0,
+  );
   if (!rows.length) {
     return (
       <main className="page-width collection-page">
@@ -1805,6 +1894,11 @@ function CheckoutPage() {
         <aside className="cart-summary">
           <h2>Order Summary</h2>
           <div className="checkout-mini-list">
+            {activeShop && (
+              <p className="muted-meta">
+                Order via <strong>{activeShop.shopName}</strong>
+              </p>
+            )}
             {rows.map(({ item, p }) => (
               <div className="checkout-mini-row" key={cartKey(item)}>
                 <img src={p.images[0]} alt={p.name} />
@@ -1814,7 +1908,7 @@ function CheckoutPage() {
                     Size {item.size} × {item.quantity}
                   </span>
                 </div>
-                <span>{money(p.price * item.quantity)}</span>
+                <span>{money(priceFor(p) * item.quantity)}</span>
               </div>
             ))}
           </div>
@@ -2526,12 +2620,637 @@ function ResetPasswordPage() {
     </main>
   );
 }
+function AddToShopModal({
+  product,
+  onClose,
+}: {
+  product: Product;
+  onClose: () => void;
+}) {
+  const { profile, getResellerDashboard, upsertResellerItem } = useStore();
+  const [margin, setMargin] = useState(100);
+  const [hasShop, setHasShop] = useState<boolean | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  useEffect(() => {
+    if (!profile) return;
+    let active = true;
+    void getResellerDashboard()
+      .then((d) => {
+        if (!active) return;
+        setHasShop(!!d);
+        const existing = d?.items.find((i) => i.productId === product.id);
+        if (existing) setMargin(existing.margin);
+      })
+      .catch(() => {
+        if (active) setHasShop(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [profile, getResellerDashboard, product.id]);
+  const customerPrice = product.price + Math.max(0, Number(margin) || 0);
+  async function save() {
+    setError("");
+    setBusy(true);
+    try {
+      await upsertResellerItem(product.id, Math.max(0, Math.round(margin)));
+      onClose();
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : "Could not add to your shop.",
+      );
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <div className="modal-backdrop" role="presentation" onClick={onClose}>
+      <div
+        className="modal-card"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="add-shop-title"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="panel-head">
+          <h2 id="add-shop-title">
+            <StoreIcon size={18} /> Add to My Shop
+          </h2>
+          <button
+            type="button"
+            className="remove-button"
+            aria-label="Close modal"
+            onClick={onClose}
+          >
+            <X size={18} />
+          </button>
+        </div>
+        <div className="modal-product">
+          <img src={product.images[0]} alt={product.name} />
+          <div>
+            <strong>{product.name}</strong>
+            <span className="muted-meta">{product.category}</span>
+          </div>
+        </div>
+        {!profile ? (
+          <div className="inline-note">
+            <Link to="/auth?next=/reseller" onClick={onClose}>
+              Log in or sign up
+            </Link>{" "}
+            to create your reseller shop and earn margins.
+          </div>
+        ) : hasShop === false ? (
+          <div className="inline-note">
+            Create your mini-storefront first, then add products in one click.{" "}
+            <Link to="/reseller" onClick={onClose}>
+              Set up My Shop →
+            </Link>
+          </div>
+        ) : (
+          <>
+            <div className="margin-calc">
+              <div>
+                <span>Base price</span>
+                <strong>{money(product.price)}</strong>
+              </div>
+              <span className="calc-op">+</span>
+              <label>
+                Your margin (₹)
+                <input
+                  type="number"
+                  min={0}
+                  max={50000}
+                  value={margin}
+                  onChange={(e) => setMargin(Number(e.target.value))}
+                />
+              </label>
+              <span className="calc-op">=</span>
+              <div>
+                <span>Customer price</span>
+                <strong className="green">{money(customerPrice)}</strong>
+              </div>
+            </div>
+            <div className="preset-row">
+              {[50, 100, 150, 250].map((preset) => (
+                <button
+                  key={preset}
+                  type="button"
+                  className={margin === preset ? "chip selected" : "chip"}
+                  onClick={() => setMargin(preset)}
+                >
+                  +₹{preset}
+                </button>
+              ))}
+            </div>
+            <p className="muted-meta">
+              Shoppers on your link see only{" "}
+              <strong>{money(customerPrice)}</strong>. Base price and margin
+              stay private.
+            </p>
+            {error && (
+              <p className="error" role="alert">
+                {error}
+              </p>
+            )}
+            <div className="form-actions">
+              <button
+                type="button"
+                className="button"
+                disabled={busy || hasShop === null}
+                onClick={() => void save()}
+              >
+                {busy ? "Saving…" : "Save to My Shop"}
+                <Check size={16} />
+              </button>
+              <button
+                type="button"
+                className="button secondary"
+                onClick={onClose}
+              >
+                Cancel
+              </button>
+            </div>
+          </>
+        )}
+      </div>
+    </div>
+  );
+}
+function ResellerDashboardPage() {
+  const {
+    profile,
+    getResellerDashboard,
+    saveResellerShop,
+    upsertResellerItem,
+    removeResellerItem,
+    toast,
+  } = useStore();
+  const [dashboard, setDashboard] = useState<ResellerDashboard | null>(null);
+  const [loaded, setLoaded] = useState(false);
+  const [shopName, setShopName] = useState("");
+  const [slug, setSlug] = useState("");
+  const [bio, setBio] = useState("");
+  const [savingShop, setSavingShop] = useState(false);
+  const [error, setError] = useState("");
+  const [editingMargins, setEditingMargins] = useState<Record<string, number>>(
+    {},
+  );
+  async function refresh() {
+    const data = await getResellerDashboard();
+    setDashboard(data);
+    if (data) {
+      setShopName(data.shopName);
+      setSlug(data.slug);
+      setBio(data.bio);
+      const next: Record<string, number> = {};
+      for (const item of data.items) next[item.productId] = item.margin;
+      setEditingMargins(next);
+    }
+    setLoaded(true);
+  }
+  useEffect(() => {
+    if (!profile) return;
+    let active = true;
+    void getResellerDashboard()
+      .then((data) => {
+        if (!active) return;
+        setDashboard(data);
+        if (data) {
+          setShopName(data.shopName);
+          setSlug(data.slug);
+          setBio(data.bio);
+          const next: Record<string, number> = {};
+          for (const item of data.items) next[item.productId] = item.margin;
+          setEditingMargins(next);
+        }
+        setLoaded(true);
+      })
+      .catch((err) => {
+        if (!active) return;
+        setError(err instanceof Error ? err.message : "Could not load shop.");
+        setLoaded(true);
+      });
+    return () => {
+      active = false;
+    };
+  }, [profile, getResellerDashboard]);
+  if (!profile) {
+    return (
+      <main className="page-width collection-page">
+        <Empty
+          icon="bag"
+          title="Launch your own mini-storefront"
+          text="Log in to pick products, add your profit margin, and share a branded shop link on WhatsApp."
+          action="Log in / Sign up"
+          to="/auth?next=/reseller"
+        />
+      </main>
+    );
+  }
+  const shareUrl = dashboard
+    ? `${window.location.origin}/shop/${dashboard.slug}`
+    : "";
+  async function submitShop(e: FormEvent) {
+    e.preventDefault();
+    setError("");
+    setSavingShop(true);
+    try {
+      await saveResellerShop({ shopName, slug, bio });
+      await refresh();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not save shop.");
+    } finally {
+      setSavingShop(false);
+    }
+  }
+  async function copyLink() {
+    try {
+      await navigator.clipboard.writeText(shareUrl);
+      toast("Shop link copied");
+    } catch {
+      toast(shareUrl);
+    }
+  }
+  return (
+    <main className="page-width collection-page">
+      <div className="page-heading">
+        <div>
+          <h1>
+            Reseller Dashboard <TrendingUp size={27} />
+          </h1>
+          <p>
+            Manage your mini-storefront, margins, and earnings. Base prices and
+            margins stay private.
+          </p>
+        </div>
+        <Link to="/shop/priya-styles" className="text-link">
+          <ExternalLink size={15} /> Preview demo shop
+        </Link>
+      </div>
+      {!loaded ? (
+        <div className="empty-state" role="status">
+          Loading your reseller dashboard…
+        </div>
+      ) : (
+        <div className="reseller-layout">
+          {dashboard && (
+            <>
+              <div className="kpi-grid">
+                <div className="kpi-card">
+                  <span>Products</span>
+                  <strong>{dashboard.items.length}</strong>
+                </div>
+                <div className="kpi-card">
+                  <span>Shop views</span>
+                  <strong>{dashboard.views}</strong>
+                </div>
+                <div className="kpi-card">
+                  <span>Orders</span>
+                  <strong>{dashboard.ordersCount}</strong>
+                </div>
+                <div className="kpi-card profit">
+                  <span>Total profit</span>
+                  <strong>{money(dashboard.totalProfit)}</strong>
+                </div>
+              </div>
+              <section className="panel-card share-bar">
+                <div>
+                  <strong>Your public shop link</strong>
+                  <p className="muted-meta">{shareUrl}</p>
+                </div>
+                <div className="form-actions">
+                  <button
+                    type="button"
+                    className="button secondary"
+                    onClick={() => void copyLink()}
+                  >
+                    <Copy size={15} /> Copy Link
+                  </button>
+                  <a
+                    className="button secondary"
+                    href={`https://wa.me/?text=${encodeURIComponent(
+                      `Check out my curated collection at ${dashboard.shopName}: ${shareUrl}`,
+                    )}`}
+                    target="_blank"
+                    rel="noreferrer"
+                  >
+                    <Share2 size={15} /> Share on WhatsApp
+                  </a>
+                  <Link className="button" to={`/shop/${dashboard.slug}`}>
+                    Open Shop <ExternalLink size={15} />
+                  </Link>
+                </div>
+              </section>
+            </>
+          )}
+          <section className="panel-card">
+            <h2>
+              <StoreIcon size={19} />{" "}
+              {dashboard ? "Shop settings" : "Create your reseller shop"}
+            </h2>
+            <form className="address-form" onSubmit={submitShop}>
+              <div className="form-row">
+                <label>
+                  Shop name
+                  <input
+                    value={shopName}
+                    onChange={(e) => setShopName(e.target.value)}
+                    placeholder="e.g., Priya Styles"
+                    required
+                    minLength={2}
+                    maxLength={70}
+                  />
+                </label>
+                <label>
+                  Shop link slug
+                  <input
+                    value={slug}
+                    onChange={(e) =>
+                      setSlug(
+                        e.target.value
+                          .toLowerCase()
+                          .replace(/[^a-z0-9-]/g, "-"),
+                      )
+                    }
+                    placeholder="priya-styles"
+                    required
+                    minLength={3}
+                    maxLength={50}
+                  />
+                  <small className="muted-meta">
+                    /shop/{slug || "your-shop"}
+                  </small>
+                </label>
+              </div>
+              <label>
+                Short tagline / bio (optional)
+                <input
+                  value={bio}
+                  onChange={(e) => setBio(e.target.value)}
+                  placeholder="Curated ethnic wear and everyday favourites."
+                  maxLength={200}
+                />
+              </label>
+              {error && (
+                <p className="error" role="alert">
+                  {error}
+                </p>
+              )}
+              <button className="button" disabled={savingShop}>
+                {savingShop
+                  ? "Saving…"
+                  : dashboard
+                    ? "Update shop"
+                    : "Create my shop"}
+                <Check size={16} />
+              </button>
+            </form>
+          </section>
+          {dashboard && (
+            <>
+              <section className="panel-card">
+                <div className="panel-head">
+                  <h2>Shop products ({dashboard.items.length})</h2>
+                  <Link to="/" className="text-link">
+                    <Plus size={15} /> Browse catalog to add
+                  </Link>
+                </div>
+                {dashboard.items.length ? (
+                  <div className="reseller-items">
+                    {dashboard.items.map((item) => {
+                      const draft =
+                        editingMargins[item.productId] ?? item.margin;
+                      return (
+                        <article className="reseller-item-row" key={item.id}>
+                          <img src={item.image} alt={item.productName} />
+                          <div className="reseller-item-info">
+                            <strong>{item.productName}</strong>
+                            <span className="muted-meta">
+                              Base: {money(item.basePrice)} · Customer sees:{" "}
+                              <strong className="green">
+                                {money(item.basePrice + draft)}
+                              </strong>
+                            </span>
+                          </div>
+                          <div className="reseller-margin-edit">
+                            <label>
+                              <span>Margin (₹)</span>
+                              <input
+                                type="number"
+                                min={0}
+                                max={50000}
+                                value={draft}
+                                onChange={(e) =>
+                                  setEditingMargins((prev) => ({
+                                    ...prev,
+                                    [item.productId]: Number(e.target.value),
+                                  }))
+                                }
+                              />
+                            </label>
+                            <button
+                              type="button"
+                              className="button secondary"
+                              onClick={async () => {
+                                await upsertResellerItem(item.productId, draft);
+                                await refresh();
+                              }}
+                            >
+                              Save
+                            </button>
+                            <button
+                              type="button"
+                              className="remove-button"
+                              aria-label={`Remove ${item.productName} from shop`}
+                              onClick={async () => {
+                                await removeResellerItem(item.productId);
+                                await refresh();
+                              }}
+                            >
+                              <Trash2 size={16} />
+                            </button>
+                          </div>
+                        </article>
+                      );
+                    })}
+                  </div>
+                ) : (
+                  <p className="muted-meta">
+                    Toggle <strong>Reseller Mode</strong> in the header, then
+                    click <strong>Add to My Shop</strong> on any product.
+                  </p>
+                )}
+              </section>
+              <section className="panel-card">
+                <h2>Orders from your shop ({dashboard.orders.length})</h2>
+                {dashboard.orders.length ? (
+                  <div className="reseller-orders-list">
+                    {dashboard.orders.map((ord) => (
+                      <div className="reseller-order-row" key={ord.id}>
+                        <div>
+                          <strong>{ord.orderNumber}</strong>
+                          <span className="muted-meta">
+                            {" "}
+                            · {orderDate(ord.createdAt)}
+                          </span>
+                        </div>
+                        <span
+                          className={
+                            ord.status === "cancelled"
+                              ? "order-badge order-cancelled"
+                              : "order-badge order-confirmed"
+                          }
+                        >
+                          {ord.status === "cancelled"
+                            ? "Cancelled"
+                            : `+${money(ord.profit)} profit`}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                ) : (
+                  <p className="muted-meta">
+                    Share your shop link to start receiving orders and earning
+                    margins.
+                  </p>
+                )}
+              </section>
+            </>
+          )}
+        </div>
+      )}
+    </main>
+  );
+}
+function ResellerShopPage() {
+  const { slug = "" } = useParams();
+  const { getPublicResellerShop, add, setActiveShopSlug } = useStore();
+  const navigate = useNavigate();
+  const [shop, setShop] = useState<PublicResellerShop | null>(null);
+  const [loaded, setLoaded] = useState(false);
+  useEffect(() => {
+    let active = true;
+    void getPublicResellerShop(slug, true)
+      .then((res) => {
+        if (active) {
+          setShop(res);
+          setLoaded(true);
+        }
+      })
+      .catch(() => {
+        if (active) {
+          setShop(null);
+          setLoaded(true);
+        }
+      });
+    return () => {
+      active = false;
+    };
+  }, [slug, getPublicResellerShop]);
+  if (!loaded) {
+    return (
+      <main className="page-width collection-page">
+        <div className="empty-state" role="status">
+          Loading storefront…
+        </div>
+      </main>
+    );
+  }
+  if (!shop) {
+    return (
+      <main className="page-width collection-page">
+        <Empty
+          icon="search"
+          title="Shop not found"
+          text="This reseller storefront doesn't exist or the link may have changed."
+          action="Explore catalog"
+          to="/"
+        />
+      </main>
+    );
+  }
+  return (
+    <main className="page-width collection-page">
+      <section className="shop-hero">
+        <div className="avatar shop-avatar">
+          {shop.shopName.charAt(0).toUpperCase()}
+        </div>
+        <div>
+          <div className="shop-hero-title">
+            <h1>{shop.shopName}</h1>
+            {shop.isDemo && <span className="status-pill">Demo Storefront</span>}
+          </div>
+          {shop.bio && <p>{shop.bio}</p>}
+          <span className="muted-meta">
+            {shop.products.length} curated{" "}
+            {shop.products.length === 1 ? "pick" : "picks"} · Free Delivery
+          </span>
+        </div>
+      </section>
+      {shop.products.length ? (
+        <div className="product-grid">
+          {shop.products.map((product) => (
+            <article className="product-card" key={product.id}>
+              <Link className="product-image" to={`/product/${product.id}`}>
+                <img
+                  src={product.images[0]}
+                  alt={product.name}
+                  loading="lazy"
+                  width="360"
+                  height="420"
+                />
+                <span className="image-note">{product.category}</span>
+              </Link>
+              <div className="product-copy">
+                <Link to={`/product/${product.id}`} className="product-name">
+                  {product.name}
+                </Link>
+                <div className="price">{money(product.price)}</div>
+                <span className="delivery">Free Delivery</span>
+                <div className="rating-row">
+                  <span className="rating">
+                    {product.rating.toFixed(1)}{" "}
+                    <Star size={11} fill="currentColor" />
+                  </span>
+                  <span>{product.reviews.toLocaleString("en-IN")} Reviews</span>
+                </div>
+                <button
+                  type="button"
+                  className="button add-shop-btn"
+                  onClick={() => {
+                    const size = product.sizes[0] || "Free Size";
+                    const color = product.colors[0] || "Original";
+                    setActiveShopSlug(shop.slug);
+                    add({ productId: product.id, size, color, quantity: 1 });
+                    navigate("/cart");
+                  }}
+                >
+                  <ShoppingCart size={14} /> Add to Cart
+                </button>
+              </div>
+            </article>
+          ))}
+        </div>
+      ) : (
+        <Empty
+          icon="bag"
+          title="No products in this shop yet"
+          text="Check back soon for new handpicked finds."
+          action="Explore full catalog"
+          to="/"
+        />
+      )}
+    </main>
+  );
+}
 function Shell() {
   const { notice, storageError, loading, error, reload, clearError } =
       useStore(),
-    location = useLocation();
+    location = useLocation(),
+    [shopProduct, setShopProduct] = useState<Product | null>(null);
   return (
-    <>
+    <ResellerModalContext.Provider value={(p) => setShopProduct(p)}>
       <a className="skip-link" href="#main-content">
         Skip to content
       </a>
@@ -2567,6 +3286,8 @@ function Shell() {
             <Route path="/checkout" element={<CheckoutPage />} />
             <Route path="/orders" element={<OrdersPage />} />
             <Route path="/orders/:id" element={<OrderDetailPage />} />
+            <Route path="/reseller" element={<ResellerDashboardPage />} />
+            <Route path="/shop/:slug" element={<ResellerShopPage />} />
             <Route path="/auth" element={<AuthPage />} />
             <Route path="/auth/callback" element={<AuthPage />} />
             <Route path="/auth/reset" element={<ResetPasswordPage />} />
@@ -2587,6 +3308,12 @@ function Shell() {
         )}
       </div>
       <Footer />
+      {shopProduct && (
+        <AddToShopModal
+          product={shopProduct}
+          onClose={() => setShopProduct(null)}
+        />
+      )}
       <div
         className={`toast ${notice ? "visible" : ""}`}
         role="status"
@@ -2603,7 +3330,7 @@ function Shell() {
         )}
       </div>
       <ScrollReset />
-    </>
+    </ResellerModalContext.Provider>
   );
 }
 export default function App() {
