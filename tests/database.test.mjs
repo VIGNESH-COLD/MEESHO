@@ -20,6 +20,7 @@ test("Postgres migrations enforce account isolation, stock limits and idempotent
       "003_checkout_orders.sql",
       "004_reviews_and_coupons.sql",
       "005_reseller_mode.sql",
+      "006_admin_and_catalog.sql",
     ])
       await db.exec(
         await fs.readFile(
@@ -182,7 +183,7 @@ test("Postgres migrations enforce account isolation, stock limits and idempotent
       (tx) => tx.query("select id from public.products"),
       "anon",
     );
-    assert.equal(anonProducts.rows.length, 24);
+    assert.equal(anonProducts.rows.length, 33);
 
     // Checkout, addresses, orders, stock decrement, isolation and cancel/restore
     const addr = (
@@ -391,6 +392,24 @@ test("Postgres migrations enforce account isolation, stock limits and idempotent
     ).rows[0].d;
     assert.equal(dashAfterCancel.ordersCount, 0);
     assert.equal(dashAfterCancel.totalProfit, 0);
+
+    // Admin access control & dashboard
+    await assert.rejects(
+      as(bob, (tx) =>
+        tx.query("update public.profiles set is_admin=true where id=$1", [bob]),
+      ),
+      /permission denied/i,
+    );
+    await assert.rejects(
+      as(bob, (tx) => tx.query("select public.admin_get_dashboard()")),
+      /admin access required/i,
+    );
+    await db.query("update public.profiles set is_admin=true where id=$1", [alice]);
+    const adminDash = (
+      await as(alice, (tx) => tx.query("select public.admin_get_dashboard() as d"))
+    ).rows[0].d;
+    assert.equal(adminDash.kpis.products, 33);
+    assert.ok(adminDash.coupons.length >= 3);
   } finally {
     await db.close();
   }

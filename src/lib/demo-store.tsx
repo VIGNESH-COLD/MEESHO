@@ -2,6 +2,8 @@ import { useState, type ReactNode } from "react";
 import {
   StoreContext,
   type Address,
+  type AdminCoupon,
+  type AdminDashboard,
   type CouponResult,
   type Order,
   type Profile,
@@ -700,6 +702,82 @@ export function DemoStoreProvider({ children }: { children: ReactNode }) {
           return p ? [{ ...p, price: p.price + item.margin }] : [];
         }),
       };
+    },
+    async getAdminDashboard(): Promise<AdminDashboard> {
+      const allOrders = Object.values(data.orders).flat();
+      return {
+        kpis: {
+          revenue: allOrders
+            .filter((o) => o.status !== "cancelled")
+            .reduce((sum, o) => sum + o.total, 0),
+          orders: allOrders.filter((o) => o.status !== "cancelled").length,
+          products: products.length,
+          users: data.accounts.length,
+        },
+        orders: allOrders.map((o) => ({
+          id: o.id,
+          orderNumber: o.orderNumber,
+          status: o.status,
+          paymentMethod: o.paymentMethod,
+          paymentStatus: o.paymentStatus,
+          couponCode: o.couponCode,
+          discount: o.discount,
+          subtotal: o.subtotal,
+          total: o.total,
+          customerName: o.shippingAddress.fullName,
+          city: o.shippingAddress.city,
+          itemCount: o.items.reduce((s, i) => s + i.quantity, 0),
+          createdAt: o.createdAt,
+        })),
+        coupons: DEMO_COUPONS.map((c): AdminCoupon => ({
+          code: c.code,
+          description: c.description,
+          discountType: c.type,
+          discountValue: c.value,
+          minSubtotal: c.minSubtotal,
+          maxDiscount: c.maxDiscount ?? null,
+          active: true,
+        })),
+        products: products.map((p) => ({
+          id: p.id,
+          name: p.name,
+          category: p.category,
+          description: p.description,
+          material: p.material,
+          price: p.price,
+          images: p.images,
+          rating: p.rating,
+          reviews: p.reviews,
+          active: true,
+          variants: (p.sizes || ["Free Size"]).map((s) => ({
+            id: `${p.id}-${s}`,
+            size: s,
+            color: "Original",
+            stock: p.stock,
+          })),
+        })),
+      };
+    },
+    async adminUpdateOrderStatus(orderId, status) {
+      commit((p) => {
+        const nextOrders: Record<string, Order[]> = {};
+        for (const [k, list] of Object.entries(p.orders)) {
+          nextOrders[k] = list.map((o) =>
+            o.id === orderId ? { ...o, status } : o,
+          );
+        }
+        return { ...p, orders: nextOrders };
+      });
+      toast(`Order updated to ${status}`);
+    },
+    async adminUpsertProduct() {
+      toast("Product edits persist when connected to Supabase.");
+    },
+    async adminDeleteProduct() {
+      toast("Product edits persist when connected to Supabase.");
+    },
+    async adminUpsertCoupon() {
+      toast("Coupon edits persist when connected to Supabase.");
     },
     async getReviews(productId) {
       return (data.reviews || [])

@@ -6,6 +6,50 @@ export type Profile = {
   email: string;
   phone: string;
   city: string;
+  isAdmin?: boolean;
+};
+export type AdminOrder = {
+  id: string;
+  orderNumber: string;
+  status: OrderStatus;
+  paymentMethod: PaymentMethod;
+  paymentStatus: PaymentStatus;
+  couponCode: string | null;
+  discount: number;
+  subtotal: number;
+  total: number;
+  customerName: string;
+  city: string;
+  itemCount: number;
+  createdAt: string;
+};
+export type AdminCoupon = {
+  code: string;
+  description: string;
+  discountType: "percent" | "flat";
+  discountValue: number;
+  minSubtotal: number;
+  maxDiscount: number | null;
+  active: boolean;
+};
+export type AdminProduct = {
+  id: string;
+  name: string;
+  category: string;
+  description: string;
+  material: string;
+  price: number;
+  images: string[];
+  rating: number;
+  reviews: number;
+  active: boolean;
+  variants: Array<{ id: string; size: string; color: string; stock: number }>;
+};
+export type AdminDashboard = {
+  kpis: { revenue: number; orders: number; products: number; users: number };
+  orders: AdminOrder[];
+  coupons: AdminCoupon[];
+  products: AdminProduct[];
 };
 export type Address = {
   id: string;
@@ -164,6 +208,25 @@ export type Store = {
     slug: string,
     trackView?: boolean,
   ) => Promise<PublicResellerShop | null>;
+  getAdminDashboard: () => Promise<AdminDashboard>;
+  adminUpdateOrderStatus: (
+    orderId: string,
+    status: OrderStatus,
+  ) => Promise<void>;
+  adminUpsertProduct: (input: {
+    id?: string;
+    name: string;
+    category: string;
+    description: string;
+    material: string;
+    price: number;
+    image: string;
+    stock: number;
+    sizes: string[];
+    active: boolean;
+  }) => Promise<void>;
+  adminDeleteProduct: (productId: string) => Promise<void>;
+  adminUpsertCoupon: (input: AdminCoupon) => Promise<void>;
   requestPasswordReset: (email: string) => Promise<void>;
   updatePassword: (password: string) => Promise<void>;
   signup: (

@@ -59,6 +59,8 @@ import {
 import { StoreProvider } from "./lib/store";
 import {
   useStore,
+  type AdminCoupon,
+  type AdminDashboard,
   type CouponResult,
   type Order,
   type PaymentMethod,
@@ -66,6 +68,7 @@ import {
   type ResellerDashboard,
   type Review,
 } from "./lib/store-context";
+import { isRazorpayEnabled, payWithRazorpay } from "./lib/razorpay";
 import { createContext, useContext } from "react";
 
 const ResellerModalContext = createContext<(product: Product) => void>(
@@ -202,6 +205,7 @@ function Footer() {
         <Link to="/">Explore products</Link>
         <Link to="/reseller">Reseller dashboard</Link>
         <Link to="/shop/priya-styles">Demo shop: Priya Styles</Link>
+        <Link to="/admin">Admin console</Link>
         <Link to="/wishlist">Your wishlist</Link>
         <Link to="/profile">Your profile</Link>
       </div>
@@ -1676,14 +1680,15 @@ function CheckoutPage() {
       return;
     }
     let paymentRef: string | undefined;
-    if (method === "upi") {
+    const useRealRazorpay = isRazorpayEnabled() && method !== "cod";
+    if (!useRealRazorpay && method === "upi") {
       if (!upiId.trim() || !upiId.includes("@")) {
         setError("Enter a valid demo UPI ID (for example: name@upi).");
         return;
       }
       paymentRef = `SIM-UPI-${upiId.trim().slice(0, 40)}`;
     }
-    if (method === "card") {
+    if (!useRealRazorpay && method === "card") {
       const digits = cardLast4.replace(/\D/g, "");
       if (digits.length < 4) {
         setError("Enter the last 4 digits of a test card (e.g., 4242).");
@@ -1693,12 +1698,22 @@ function CheckoutPage() {
     }
     setBusy(true);
     try {
-      const placed = await placeOrder(
-        activeAddressId,
-        method,
-        paymentRef,
-        appliedCoupon?.valid ? appliedCoupon.code : undefined,
-      );
+      const placed = useRealRazorpay
+        ? await payWithRazorpay({
+            addressId: activeAddressId,
+            paymentMethod: method as "upi" | "card",
+            couponCode: appliedCoupon?.valid ? appliedCoupon.code : undefined,
+            shopSlug: activeShop?.slug || null,
+            customerName: profile!.name,
+            customerEmail: profile!.email,
+            customerPhone: profile!.phone,
+          })
+        : await placeOrder(
+            activeAddressId,
+            method,
+            paymentRef,
+            appliedCoupon?.valid ? appliedCoupon.code : undefined,
+          );
       navigate(`/orders/${placed.id}?placed=1`, { replace: true });
     } catch (err) {
       setError(
@@ -3244,6 +3259,487 @@ function ResellerShopPage() {
     </main>
   );
 }
+function AdminPage() {
+  const {
+    profile,
+    backend,
+    getAdminDashboard,
+    adminUpdateOrderStatus,
+    adminUpsertProduct,
+    adminDeleteProduct,
+    adminUpsertCoupon,
+  } = useStore();
+  const [tab, setTab] = useState<"orders" | "products" | "coupons">("orders");
+  const [dashboard, setDashboard] = useState<AdminDashboard | null>(null);
+  const [loaded, setLoaded] = useState(false);
+  const [error, setError] = useState("");
+  const [prodName, setProdName] = useState("");
+  const [prodCategory, setProdCategory] = useState(categories[0]?.name || "Ethnic Wear");
+  const [prodPrice, setProdPrice] = useState(299);
+  const [prodStock, setProdStock] = useState(15);
+  const [prodImage, setProdImage] = useState("/assets/category-0.webp");
+  const [prodDesc, setProdDesc] = useState("");
+  const [prodMaterial, setProdMaterial] = useState("");
+  const [editingProdId, setEditingProdId] = useState<string>("");
+  const [couponCode, setCouponCode] = useState("");
+  const [couponDesc, setCouponDesc] = useState("");
+  const [couponType, setCouponType] = useState<"percent" | "flat">("percent");
+  const [couponValue, setCouponValue] = useState(10);
+  const [couponMin, setCouponMin] = useState(499);
+  const [couponMax, setCouponMax] = useState(300);
+
+  async function refresh() {
+    try {
+      const data = await getAdminDashboard();
+      setDashboard(data);
+      setError("");
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : "Admin access required.",
+      );
+      setDashboard(null);
+    } finally {
+      setLoaded(true);
+    }
+  }
+  useEffect(() => {
+    if (!profile) return;
+    let active = true;
+    void getAdminDashboard()
+      .then((data) => {
+        if (active) {
+          setDashboard(data);
+          setError("");
+          setLoaded(true);
+        }
+      })
+      .catch((err) => {
+        if (active) {
+          setError(
+            err instanceof Error ? err.message : "Admin access required.",
+          );
+          setLoaded(true);
+        }
+      });
+    return () => {
+      active = false;
+    };
+  }, [profile, getAdminDashboard]);
+
+  if (!profile) {
+    return (
+      <main className="page-width collection-page">
+        <Empty
+          icon="bag"
+          title="Admin sign-in required"
+          text="Log in with an administrator account to manage products, orders, and coupons."
+          action="Log in"
+          to="/auth?next=/admin"
+        />
+      </main>
+    );
+  }
+  if (!loaded) {
+    return (
+      <main className="page-width collection-page">
+        <div className="empty-state" role="status">
+          Loading admin console…
+        </div>
+      </main>
+    );
+  }
+  if (error || !dashboard) {
+    return (
+      <main className="page-width collection-page">
+        <Empty
+          icon="search"
+          title="Admin access required"
+          text={
+            error ||
+            "Mark your account as is_admin = true in Supabase profiles to unlock the Admin Console."
+          }
+          action="Back to home"
+          to="/"
+        />
+      </main>
+    );
+  }
+
+  async function saveProduct(e: FormEvent) {
+    e.preventDefault();
+    await adminUpsertProduct({
+      id: editingProdId || undefined,
+      name: prodName,
+      category: prodCategory,
+      description: prodDesc,
+      material: prodMaterial,
+      price: Number(prodPrice),
+      image: prodImage,
+      stock: Number(prodStock),
+      sizes: ["Free Size"],
+      active: true,
+    });
+    setEditingProdId("");
+    setProdName("");
+    setProdDesc("");
+    setProdMaterial("");
+    await refresh();
+  }
+  async function saveCoupon(e: FormEvent) {
+    e.preventDefault();
+    await adminUpsertCoupon({
+      code: couponCode.toUpperCase(),
+      description: couponDesc,
+      discountType: couponType,
+      discountValue: Number(couponValue),
+      minSubtotal: Number(couponMin),
+      maxDiscount: couponType === "percent" ? Number(couponMax) || null : null,
+      active: true,
+    });
+    setCouponCode("");
+    setCouponDesc("");
+    await refresh();
+  }
+
+  return (
+    <main className="page-width collection-page">
+      <div className="page-heading">
+        <div>
+          <h1>
+            Admin Console <ShieldCheck size={27} />
+          </h1>
+          <p>
+            Manage orders, inventory, and coupons
+            {backend === "demo" ? " (demo preview)" : ""}.
+          </p>
+        </div>
+        <Link to="/" className="text-link">
+          <ArrowLeft size={16} /> Storefront
+        </Link>
+      </div>
+      <div className="kpi-grid">
+        <div className="kpi-card profit">
+          <span>Gross revenue</span>
+          <strong>{money(dashboard.kpis.revenue)}</strong>
+        </div>
+        <div className="kpi-card">
+          <span>Active orders</span>
+          <strong>{dashboard.kpis.orders}</strong>
+        </div>
+        <div className="kpi-card">
+          <span>Live products</span>
+          <strong>{dashboard.kpis.products}</strong>
+        </div>
+        <div className="kpi-card">
+          <span>Registered users</span>
+          <strong>{dashboard.kpis.users}</strong>
+        </div>
+      </div>
+      <div className="auth-tabs admin-tabs">
+        <button
+          className={tab === "orders" ? "active" : ""}
+          onClick={() => setTab("orders")}
+        >
+          Orders ({dashboard.orders.length})
+        </button>
+        <button
+          className={tab === "products" ? "active" : ""}
+          onClick={() => setTab("products")}
+        >
+          Products ({dashboard.products.length})
+        </button>
+        <button
+          className={tab === "coupons" ? "active" : ""}
+          onClick={() => setTab("coupons")}
+        >
+          Coupons ({dashboard.coupons.length})
+        </button>
+      </div>
+      {tab === "orders" && (
+        <section className="panel-card">
+          {dashboard.orders.length ? (
+            <div className="admin-list">
+              {dashboard.orders.map((ord) => (
+                <div className="admin-row" key={ord.id}>
+                  <div>
+                    <strong>{ord.orderNumber}</strong> · {ord.customerName}
+                    {ord.city ? ` (${ord.city})` : ""}
+                    <div className="muted-meta">
+                      {ord.itemCount} items · {money(ord.total)} ·{" "}
+                      {ord.paymentMethod.toUpperCase()} ({ord.paymentStatus}) ·{" "}
+                      {orderDate(ord.createdAt)}
+                    </div>
+                  </div>
+                  <select
+                    aria-label={`Status for ${ord.orderNumber}`}
+                    value={ord.status}
+                    onChange={async (e) => {
+                      await adminUpdateOrderStatus(
+                        ord.id,
+                        e.target.value as Order["status"],
+                      );
+                      await refresh();
+                    }}
+                  >
+                    <option value="placed">Placed</option>
+                    <option value="confirmed">Confirmed</option>
+                    <option value="shipped">Shipped</option>
+                    <option value="delivered">Delivered</option>
+                    <option value="cancelled">Cancelled</option>
+                  </select>
+                </div>
+              ))}
+            </div>
+          ) : (
+            <p className="muted-meta">No orders placed yet.</p>
+          )}
+        </section>
+      )}
+      {tab === "products" && (
+        <div className="reseller-layout">
+          <form className="panel-card address-form" onSubmit={saveProduct}>
+            <h2>{editingProdId ? "Edit product" : "Add new product"}</h2>
+            <div className="form-row form-row-3">
+              <label>
+                Product name
+                <input
+                  value={prodName}
+                  onChange={(e) => setProdName(e.target.value)}
+                  required
+                  placeholder="Silk festive dupatta"
+                />
+              </label>
+              <label>
+                Category
+                <select
+                  value={prodCategory}
+                  onChange={(e) => setProdCategory(e.target.value)}
+                >
+                  {categories.map((c) => (
+                    <option key={c.name} value={c.name}>
+                      {c.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label>
+                Price (₹)
+                <input
+                  type="number"
+                  min={0}
+                  value={prodPrice}
+                  onChange={(e) => setProdPrice(Number(e.target.value))}
+                  required
+                />
+              </label>
+            </div>
+            <div className="form-row form-row-3">
+              <label>
+                Stock per size
+                <input
+                  type="number"
+                  min={0}
+                  value={prodStock}
+                  onChange={(e) => setProdStock(Number(e.target.value))}
+                  required
+                />
+              </label>
+              <label>
+                Material
+                <input
+                  value={prodMaterial}
+                  onChange={(e) => setProdMaterial(e.target.value)}
+                  placeholder="Cotton"
+                />
+              </label>
+              <label>
+                Image path / URL
+                <input
+                  value={prodImage}
+                  onChange={(e) => setProdImage(e.target.value)}
+                  placeholder="/assets/category-0.webp"
+                />
+              </label>
+            </div>
+            <label>
+              Description
+              <input
+                value={prodDesc}
+                onChange={(e) => setProdDesc(e.target.value)}
+                placeholder="Short product description"
+              />
+            </label>
+            <div className="form-actions">
+              <button className="button">
+                {editingProdId ? "Update product" : "Add product"}
+              </button>
+              {editingProdId && (
+                <button
+                  type="button"
+                  className="button secondary"
+                  onClick={() => {
+                    setEditingProdId("");
+                    setProdName("");
+                  }}
+                >
+                  Cancel
+                </button>
+              )}
+            </div>
+          </form>
+          <section className="panel-card">
+            <div className="admin-list">
+              {dashboard.products.map((p) => (
+                <div className="admin-row" key={p.id}>
+                  <div className="admin-prod-cell">
+                    <img src={p.images[0]} alt={p.name} />
+                    <div>
+                      <strong>{p.name}</strong>
+                      <div className="muted-meta">
+                        {p.category} · {money(p.price)} · Stock:{" "}
+                        {p.variants.reduce((s, v) => s + v.stock, 0)}{" "}
+                        {p.active ? "" : "· Inactive"}
+                      </div>
+                    </div>
+                  </div>
+                  <div className="form-actions">
+                    <button
+                      type="button"
+                      className="button secondary"
+                      onClick={() => {
+                        setEditingProdId(p.id);
+                        setProdName(p.name);
+                        setProdCategory(p.category);
+                        setProdPrice(p.price);
+                        setProdStock(p.variants[0]?.stock ?? 10);
+                        setProdImage(p.images[0] || "/assets/category-0.webp");
+                        setProdDesc(p.description);
+                        setProdMaterial(p.material);
+                      }}
+                    >
+                      Edit
+                    </button>
+                    {p.active && (
+                      <button
+                        type="button"
+                        className="remove-button"
+                        aria-label={`Deactivate ${p.name}`}
+                        onClick={async () => {
+                          await adminDeleteProduct(p.id);
+                          await refresh();
+                        }}
+                      >
+                        <Trash2 size={16} />
+                      </button>
+                    )}
+                  </div>
+                </div>
+              ))}
+            </div>
+          </section>
+        </div>
+      )}
+      {tab === "coupons" && (
+        <div className="reseller-layout">
+          <form className="panel-card address-form" onSubmit={saveCoupon}>
+            <h2>Create / update coupon</h2>
+            <div className="form-row form-row-3">
+              <label>
+                Code
+                <input
+                  value={couponCode}
+                  onChange={(e) => setCouponCode(e.target.value.toUpperCase())}
+                  placeholder="MEGA20"
+                  required
+                  minLength={3}
+                />
+              </label>
+              <label>
+                Type
+                <select
+                  value={couponType}
+                  onChange={(e) =>
+                    setCouponType(e.target.value as "percent" | "flat")
+                  }
+                >
+                  <option value="percent">Percentage (%)</option>
+                  <option value="flat">Flat (₹)</option>
+                </select>
+              </label>
+              <label>
+                Discount value
+                <input
+                  type="number"
+                  min={1}
+                  value={couponValue}
+                  onChange={(e) => setCouponValue(Number(e.target.value))}
+                  required
+                />
+              </label>
+            </div>
+            <div className="form-row form-row-3">
+              <label>
+                Min subtotal (₹)
+                <input
+                  type="number"
+                  min={0}
+                  value={couponMin}
+                  onChange={(e) => setCouponMin(Number(e.target.value))}
+                />
+              </label>
+              <label>
+                Max discount (₹)
+                <input
+                  type="number"
+                  min={0}
+                  value={couponMax}
+                  onChange={(e) => setCouponMax(Number(e.target.value))}
+                />
+              </label>
+              <label>
+                Description
+                <input
+                  value={couponDesc}
+                  onChange={(e) => setCouponDesc(e.target.value)}
+                  placeholder="20% off orders above ₹499"
+                  required
+                />
+              </label>
+            </div>
+            <button className="button">Save coupon</button>
+          </form>
+          <section className="panel-card">
+            <div className="admin-list">
+              {dashboard.coupons.map((c: AdminCoupon) => (
+                <div className="admin-row" key={c.code}>
+                  <div>
+                    <strong>{c.code}</strong> · {c.description}
+                    <div className="muted-meta">
+                      Min {money(c.minSubtotal)} ·{" "}
+                      {c.discountType === "percent"
+                        ? `${c.discountValue}%${c.maxDiscount ? ` (max ${money(c.maxDiscount)})` : ""}`
+                        : `Flat ${money(c.discountValue)}`}
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    className="button secondary"
+                    onClick={async () => {
+                      await adminUpsertCoupon({ ...c, active: !c.active });
+                      await refresh();
+                    }}
+                  >
+                    {c.active ? "Disable" : "Enable"}
+                  </button>
+                </div>
+              ))}
+            </div>
+          </section>
+        </div>
+      )}
+    </main>
+  );
+}
 function Shell() {
   const { notice, storageError, loading, error, reload, clearError } =
       useStore(),
@@ -3288,6 +3784,7 @@ function Shell() {
             <Route path="/orders/:id" element={<OrderDetailPage />} />
             <Route path="/reseller" element={<ResellerDashboardPage />} />
             <Route path="/shop/:slug" element={<ResellerShopPage />} />
+            <Route path="/admin" element={<AdminPage />} />
             <Route path="/auth" element={<AuthPage />} />
             <Route path="/auth/callback" element={<AuthPage />} />
             <Route path="/auth/reset" element={<ResetPasswordPage />} />

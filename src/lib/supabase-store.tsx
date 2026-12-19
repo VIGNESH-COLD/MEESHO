@@ -19,6 +19,7 @@ import {
 import {
   StoreContext,
   type Address,
+  type AdminDashboard,
   type CouponResult,
   type Order,
   type OrderItem,
@@ -58,7 +59,11 @@ async function loadAccount(
   products: Product[],
 ): Promise<AccountData> {
   const [profile, cart, wishes, addressRes, orderRes] = await Promise.all([
-    db.from("profiles").select("id,name,phone,city").eq("id", user.id).single(),
+    db
+      .from("profiles")
+      .select("id,name,phone,city,is_admin")
+      .eq("id", user.id)
+      .single(),
     db.from("cart_items").select("variant_id,quantity").eq("user_id", user.id),
     db.from("wishlist_items").select("product_id").eq("user_id", user.id),
     db
@@ -136,7 +141,10 @@ async function loadAccount(
   return {
     owner: user.id,
     profile: {
-      ...profile.data!,
+      id: profile.data!.id,
+      phone: profile.data!.phone,
+      city: profile.data!.city,
+      isAdmin: Boolean((profile.data as { is_admin?: boolean }).is_admin),
       email: user.email || "",
       name: profile.data!.name || user.email?.split("@")[0] || "Shopper",
     },
@@ -786,6 +794,57 @@ export function SupabaseStoreProvider({ children }: { children: ReactNode }) {
           }),
         ),
       };
+    },
+    async getAdminDashboard(): Promise<AdminDashboard> {
+      const { data, error } = await db.rpc("admin_get_dashboard");
+      if (error) throw new Error(error.message);
+      return data as AdminDashboard;
+    },
+    async adminUpdateOrderStatus(orderId, status) {
+      const { error } = await db.rpc("admin_update_order_status", {
+        p_order_id: orderId,
+        p_status: status,
+      });
+      if (error) throw new Error(error.message);
+      toast(`Order marked ${status}`);
+    },
+    async adminUpsertProduct(input) {
+      const { error } = await db.rpc("admin_upsert_product", {
+        p_id: input.id || "",
+        p_name: input.name,
+        p_category: input.category,
+        p_description: input.description,
+        p_material: input.material,
+        p_price: Math.round(input.price),
+        p_image: input.image,
+        p_stock: Math.round(input.stock),
+        p_sizes: input.sizes,
+        p_active: input.active,
+      });
+      if (error) throw new Error(error.message);
+      void catalog.refetch();
+      toast("Product saved");
+    },
+    async adminDeleteProduct(productId) {
+      const { error } = await db.rpc("admin_delete_product", {
+        p_id: productId,
+      });
+      if (error) throw new Error(error.message);
+      void catalog.refetch();
+      toast("Product deactivated");
+    },
+    async adminUpsertCoupon(input) {
+      const { error } = await db.rpc("admin_upsert_coupon", {
+        p_code: input.code,
+        p_description: input.description,
+        p_discount_type: input.discountType,
+        p_discount_value: Math.round(input.discountValue),
+        p_min_subtotal: Math.round(input.minSubtotal),
+        p_max_discount: input.maxDiscount ? Math.round(input.maxDiscount) : null,
+        p_active: input.active,
+      });
+      if (error) throw new Error(error.message);
+      toast(`Coupon ${input.code.toUpperCase()} saved`);
     },
     async requestPasswordReset(email) {
       const { error } = await db.auth.resetPasswordForEmail(

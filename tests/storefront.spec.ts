@@ -81,7 +81,11 @@ test("discovery, search, combined filters, sorting and empty results", async ({
 }) => {
   await page.goto("/");
   await expect(page.locator(".product-card")).toHaveCount(12);
-  await page.getByRole("button", { name: "Discover more" }).click();
+  while (
+    await page.getByRole("button", { name: "Discover more" }).isVisible()
+  ) {
+    await page.getByRole("button", { name: "Discover more" }).click();
+  }
   await expect(page.locator(".product-card")).toHaveCount(
     catalog.products.length,
   );

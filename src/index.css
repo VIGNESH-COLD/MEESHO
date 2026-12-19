@@ -2707,3 +2707,42 @@ footer > div > a:not(.logo) {
     align-items: flex-start;
   }
 }
+
+.admin-tabs {
+  margin: 20px 0 16px;
+}
+.admin-list {
+  display: grid;
+  gap: 10px;
+}
+.admin-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  flex-wrap: wrap;
+}
+.admin-row select,
+.address-form select {
+  border: 1px solid #cfc9d4;
+  border-radius: 5px;
+  padding: 9px 12px;
+  min-height: 40px;
+  font-size: 13px;
+  background: var(--surface);
+}
+.admin-prod-cell {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.admin-prod-cell img {
+  width: 48px;
+  height: 56px;
+  object-fit: cover;
+  border-radius: 5px;
+  border: 1px solid var(--border);
+}
