@@ -3907,8 +3907,11 @@ function AdminPage() {
     adminSetUserAdmin,
   } = useStore();
   const [tab, setTab] = useState<
-    "orders" | "products" | "coupons" | "sellers" | "users"
+    "orders" | "products" | "coupons" | "sellers" | "resellers" | "users"
   >("orders");
+  const [userFilter, setUserFilter] = useState<
+    "all" | "customers" | "resellers" | "sellers" | "admins"
+  >("all");
   const [dashboard, setDashboard] = useState<AdminDashboard | null>(null);
   const [loaded, setLoaded] = useState(false);
   const [error, setError] = useState("");
@@ -4056,7 +4059,7 @@ function AdminPage() {
           <ArrowLeft size={16} /> Storefront
         </Link>
       </div>
-      <div className="kpi-grid">
+      <div className="kpi-grid admin-kpi-grid">
         <div className="kpi-card profit">
           <span>Gross revenue</span>
           <strong>{money(dashboard.kpis.revenue)}</strong>
@@ -4074,7 +4077,19 @@ function AdminPage() {
           <strong>{dashboard.kpis.pendingProducts ?? 0}</strong>
         </div>
         <div className="kpi-card">
-          <span>Registered users</span>
+          <span>Sellers</span>
+          <strong>{dashboard.kpis.sellers ?? dashboard.sellers?.length ?? 0}</strong>
+        </div>
+        <div className="kpi-card">
+          <span>Resellers</span>
+          <strong>
+            {dashboard.kpis.resellers ??
+              dashboard.resellers?.filter((r) => !r.isDemo).length ??
+              0}
+          </strong>
+        </div>
+        <div className="kpi-card">
+          <span>Users</span>
           <strong>{dashboard.kpis.users}</strong>
         </div>
       </div>
@@ -4105,6 +4120,12 @@ function AdminPage() {
           onClick={() => setTab("sellers")}
         >
           Sellers ({dashboard.sellers?.length ?? 0})
+        </button>
+        <button
+          className={tab === "resellers" ? "active" : ""}
+          onClick={() => setTab("resellers")}
+        >
+          Resellers ({dashboard.resellers?.filter((r) => !r.isDemo).length ?? 0})
         </button>
         <button
           className={tab === "users" ? "active" : ""}
@@ -4448,10 +4469,13 @@ function AdminPage() {
                     <span className="status-pill">{s.status}</span>
                     <div className="muted-meta">
                       @{s.slug}
-                      {s.ownerEmail ? ` · ${s.ownerEmail}` : ""}
-                      {s.pickupCity ? ` · ${s.pickupCity}` : ""}
+                      {s.ownerName ? ` · Owner: ${s.ownerName}` : ""}
+                      {s.ownerEmail ? ` (${s.ownerEmail})` : ""}
                     </div>
                     <div className="muted-meta">
+                      {s.businessPhone ? `Phone: ${s.businessPhone} · ` : ""}
+                      {s.pickupCity ? `${s.pickupCity} · ` : ""}
+                      {s.gstNumber ? `GST: ${s.gstNumber} · ` : ""}
                       {s.productCount} listings ({s.liveCount} live,{" "}
                       {s.pendingCount} pending) · Joined {orderDate(s.createdAt)}
                     </div>
@@ -4468,55 +4492,155 @@ function AdminPage() {
           )}
         </section>
       )}
-      {tab === "users" && (
+      {tab === "resellers" && (
         <section className="panel-card">
-          {dashboard.users.length ? (
+          {dashboard.resellers?.length ? (
             <div className="admin-list">
-              {dashboard.users.map((u) => (
-                <div className="admin-row" key={u.id}>
+              {dashboard.resellers.map((r) => (
+                <div className="admin-row" key={r.id}>
                   <div>
-                    <strong>{u.name}</strong>{" "}
-                    {u.isAdmin && <span className="status-pill">Admin</span>}
+                    <strong>{r.shopName}</strong>{" "}
+                    {r.isDemo ? (
+                      <span className="status-pill status-pending">Demo</span>
+                    ) : (
+                      <span className="status-pill status-approved">
+                        Customer Reseller
+                      </span>
+                    )}
                     <div className="muted-meta">
-                      {u.email}
-                      {u.phone ? ` · ${u.phone}` : ""}
-                      {u.city ? ` · ${u.city}` : ""}
+                      <Link to={`/shop/${r.slug}`}>/shop/{r.slug}</Link>
+                      {r.ownerName ? ` · ${r.ownerName}` : ""}
+                      {r.ownerEmail ? ` (${r.ownerEmail})` : ""}
                     </div>
                     <div className="muted-meta">
-                      Joined {orderDate(u.createdAt)} · {u.orderCount}{" "}
-                      {u.orderCount === 1 ? "order" : "orders"} · Spent{" "}
-                      {money(u.totalSpent)}
-                      {u.shopSlug && (
-                        <>
-                          {" "}
-                          · Shop:{" "}
-                          <Link to={`/shop/${u.shopSlug}`}>{u.shopSlug}</Link>
-                        </>
-                      )}
+                      {r.itemsCount} products · {r.views} views ·{" "}
+                      {r.ordersCount}{" "}
+                      {r.ordersCount === 1 ? "order" : "orders"} · Joined{" "}
+                      {orderDate(r.createdAt)}
                     </div>
                   </div>
-                  {u.id !== profile.id ? (
-                    <button
-                      type="button"
-                      className="button secondary"
-                      onClick={async () => {
-                        await adminSetUserAdmin(u.id, !u.isAdmin);
-                        await refresh();
-                      }}
-                    >
-                      {u.isAdmin ? "Remove Admin" : "Make Admin"}
-                    </button>
-                  ) : (
-                    <span className="muted-meta">You</span>
-                  )}
+                  <div className="seller-order-meta">
+                    <span className="muted-meta">Profit</span>
+                    <strong>{money(r.totalProfit)}</strong>
+                  </div>
                 </div>
               ))}
             </div>
           ) : (
-            <p className="muted-meta">No registered users yet.</p>
+            <p className="muted-meta">No reseller shops created yet.</p>
           )}
         </section>
       )}
+      {tab === "users" && (() => {
+        const filteredUsers = dashboard.users.filter((u) => {
+          if (userFilter === "admins") return u.isAdmin;
+          if (userFilter === "sellers") return Boolean(u.sellerSlug);
+          if (userFilter === "resellers") return Boolean(u.shopSlug);
+          if (userFilter === "customers")
+            return !u.isAdmin && !u.sellerSlug && !u.shopSlug;
+          return true;
+        });
+        const counts = {
+          all: dashboard.users.length,
+          customers: dashboard.users.filter(
+            (u) => !u.isAdmin && !u.sellerSlug && !u.shopSlug,
+          ).length,
+          resellers: dashboard.users.filter((u) => Boolean(u.shopSlug)).length,
+          sellers: dashboard.users.filter((u) => Boolean(u.sellerSlug)).length,
+          admins: dashboard.users.filter((u) => u.isAdmin).length,
+        };
+        return (
+          <section className="panel-card">
+            <div className="role-filter-row" role="tablist" aria-label="Filter users by role">
+              {(
+                [
+                  ["all", `All (${counts.all})`],
+                  ["customers", `Customers (${counts.customers})`],
+                  ["resellers", `Resellers (${counts.resellers})`],
+                  ["sellers", `Sellers (${counts.sellers})`],
+                  ["admins", `Admins (${counts.admins})`],
+                ] as const
+              ).map(([key, label]) => (
+                <button
+                  key={key}
+                  type="button"
+                  role="tab"
+                  aria-selected={userFilter === key}
+                  className={`role-filter-chip ${userFilter === key ? "active" : ""}`}
+                  onClick={() => setUserFilter(key)}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+            {filteredUsers.length ? (
+              <div className="admin-list">
+                {filteredUsers.map((u) => (
+                  <div className="admin-row" key={u.id}>
+                    <div>
+                      <strong>{u.name}</strong>{" "}
+                      {u.isAdmin && <span className="status-pill">Admin</span>}{" "}
+                      {u.sellerSlug && (
+                        <span className="status-pill status-pending">Seller</span>
+                      )}{" "}
+                      {u.shopSlug && (
+                        <span className="status-pill status-approved">
+                          Reseller
+                        </span>
+                      )}{" "}
+                      {!u.isAdmin && !u.sellerSlug && !u.shopSlug && (
+                        <span className="status-pill role-customer">
+                          Customer
+                        </span>
+                      )}
+                      <div className="muted-meta">
+                        {u.email}
+                        {u.phone ? ` · ${u.phone}` : ""}
+                        {u.city ? ` · ${u.city}` : ""}
+                      </div>
+                      <div className="muted-meta">
+                        Joined {orderDate(u.createdAt)} · {u.orderCount}{" "}
+                        {u.orderCount === 1 ? "order" : "orders"} · Spent{" "}
+                        {money(u.totalSpent)}
+                        {u.sellerStoreName && (
+                          <> · Store: {u.sellerStoreName} (@{u.sellerSlug})</>
+                        )}
+                        {u.shopSlug && (
+                          <>
+                            {" "}
+                            · Reseller shop:{" "}
+                            <Link to={`/shop/${u.shopSlug}`}>
+                              {u.resellerShopName || u.shopSlug}
+                            </Link>{" "}
+                            ({u.resellerItemsCount ?? 0} items,{" "}
+                            {money(u.resellerTotalProfit ?? 0)} profit)
+                          </>
+                        )}
+                      </div>
+                    </div>
+                    {u.id !== profile.id ? (
+                      <button
+                        type="button"
+                        className="button secondary"
+                        onClick={async () => {
+                          await adminSetUserAdmin(u.id, !u.isAdmin);
+                          await refresh();
+                        }}
+                      >
+                        {u.isAdmin ? "Remove Admin" : "Make Admin"}
+                      </button>
+                    ) : (
+                      <span className="muted-meta">You</span>
+                    )}
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <p className="muted-meta">No accounts match this filter.</p>
+            )}
+          </section>
+        );
+      })()}
     </main>
   );
 }

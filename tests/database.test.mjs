@@ -27,6 +27,7 @@ test("Postgres migrations enforce account isolation, stock limits and idempotent
       "007_admin_users.sql",
       "008_seller_portal.sql",
       "009_block_admin_reseller.sql",
+      "010_admin_directory.sql",
     ])
       await db.exec(
         await fs.readFile(
@@ -542,6 +543,28 @@ test("Postgres migrations enforce account isolation, stock limits and idempotent
     ).rows[0].d;
     assert.equal(bobAfterDelivery.kpis.pendingPayout, 0);
     assert.equal(bobAfterDelivery.kpis.settledPayout, 1198);
+
+    // Admin directory returns all sellers, resellers, and customers with role metadata
+    const adminDirectory = (
+      await as(alice, (tx) => tx.query("select public.admin_get_dashboard() as d"))
+    ).rows[0].d;
+    assert.equal(adminDirectory.kpis.sellers, 1);
+    assert.equal(adminDirectory.kpis.resellers, 1); // alice-finds created before Alice was promoted to admin
+    assert.ok(adminDirectory.resellers.some((r) => r.slug === "alice-finds" && !r.isDemo));
+    assert.ok(adminDirectory.resellers.some((r) => r.slug === "priya-styles" && r.isDemo));
+    const bobUser = adminDirectory.users.find((u) => u.id === bob);
+    assert.equal(bobUser.sellerSlug, "kaveri-textiles");
+    assert.equal(bobUser.sellerStoreName, "Kaveri Textiles");
+    // Direct insert into reseller_shops by admin must also be blocked by RLS
+    await assert.rejects(
+      as(alice, (tx) =>
+        tx.query(
+          "insert into public.reseller_shops(owner_id,shop_name,slug,is_demo) values($1,'Direct Bypass','direct-bypass',false)",
+          [alice],
+        ),
+      ),
+      /row-level security/i,
+    );
   } finally {
     await db.close();
   }

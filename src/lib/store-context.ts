@@ -86,13 +86,31 @@ export type AdminSeller = {
   id: string;
   storeName: string;
   slug: string;
+  ownerName?: string;
   ownerEmail: string;
+  businessPhone?: string;
   pickupCity: string;
+  gstNumber?: string;
   status: "pending" | "approved" | "suspended";
   productCount: number;
   liveCount: number;
   pendingCount: number;
   totalSales: number;
+  createdAt: string;
+};
+export type AdminReseller = {
+  id: string;
+  shopName: string;
+  slug: string;
+  bio: string;
+  ownerId: string | null;
+  ownerName: string;
+  ownerEmail: string;
+  isDemo: boolean;
+  itemsCount: number;
+  views: number;
+  ordersCount: number;
+  totalProfit: number;
   createdAt: string;
 };
 export type AdminProduct = {
@@ -122,6 +140,12 @@ export type AdminUser = {
   orderCount: number;
   totalSpent: number;
   shopSlug: string | null;
+  resellerShopName?: string | null;
+  resellerItemsCount?: number;
+  resellerOrdersCount?: number;
+  resellerTotalProfit?: number;
+  sellerSlug?: string | null;
+  sellerStoreName?: string | null;
   createdAt: string;
 };
 export type AdminDashboard = {
@@ -131,12 +155,15 @@ export type AdminDashboard = {
     products: number;
     pendingProducts?: number;
     users: number;
+    sellers?: number;
+    resellers?: number;
   };
   orders: AdminOrder[];
   coupons: AdminCoupon[];
   products: AdminProduct[];
   users: AdminUser[];
   sellers?: AdminSeller[];
+  resellers?: AdminReseller[];
 };
 export type Address = {
   id: string;

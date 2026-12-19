@@ -749,6 +749,8 @@ export function DemoStoreProvider({ children }: { children: ReactNode }) {
             (p) => p.approvalStatus === "pending",
           ).length,
           users: data.accounts.length,
+          sellers: data.sellers.length,
+          resellers: data.shops.filter((s) => !s.isDemo).length,
         },
         orders: allOrders.map((o) => ({
           id: o.id,
@@ -815,13 +817,16 @@ export function DemoStoreProvider({ children }: { children: ReactNode }) {
         ],
         sellers: data.sellers.map((s) => {
           const own = data.sellerProducts.filter((sp) => sp.sellerId === s.id);
+          const ownerAcc = data.accounts.find((a) => a.id === s.userId);
           return {
             id: s.id,
             storeName: s.storeName,
             slug: s.slug,
-            ownerEmail:
-              data.accounts.find((a) => a.id === s.userId)?.email || "",
+            ownerName: ownerAcc?.name || "Seller",
+            ownerEmail: ownerAcc?.email || "",
+            businessPhone: s.businessPhone,
             pickupCity: s.pickupCity,
+            gstNumber: s.gstNumber,
             status: s.status,
             productCount: own.length,
             liveCount: own.filter(
@@ -833,11 +838,32 @@ export function DemoStoreProvider({ children }: { children: ReactNode }) {
             createdAt: s.createdAt,
           };
         }),
+        resellers: data.shops.map((s) => {
+          const ownerAcc = data.accounts.find((a) => a.id === s.ownerId);
+          return {
+            id: s.id,
+            shopName: s.shopName,
+            slug: s.slug,
+            bio: s.bio,
+            ownerId: s.ownerId,
+            ownerName: ownerAcc?.name || (s.isDemo ? "Demo Showcase" : "Customer"),
+            ownerEmail: ownerAcc?.email || "",
+            isDemo: s.isDemo,
+            itemsCount: s.items.length,
+            views: s.views,
+            ordersCount: s.ordersCount,
+            totalProfit: s.totalProfit,
+            createdAt: new Date().toISOString(),
+          };
+        }),
         users: data.accounts.map((a) => {
           const userOrders = (data.orders[a.id] || []).filter(
             (o) => o.status !== "cancelled",
           );
-          const shop = data.shops.find((s) => s.ownerId === a.id);
+          const shop = data.shops.find(
+            (s) => s.ownerId === a.id && !s.isDemo,
+          );
+          const seller = data.sellers.find((s) => s.userId === a.id);
           return {
             id: a.id,
             name: a.name,
@@ -848,6 +874,12 @@ export function DemoStoreProvider({ children }: { children: ReactNode }) {
             orderCount: userOrders.length,
             totalSpent: userOrders.reduce((s, o) => s + o.total, 0),
             shopSlug: shop?.slug || null,
+            resellerShopName: shop?.shopName || null,
+            resellerItemsCount: shop?.items.length || 0,
+            resellerOrdersCount: shop?.ordersCount || 0,
+            resellerTotalProfit: shop?.totalProfit || 0,
+            sellerSlug: seller?.slug || null,
+            sellerStoreName: seller?.storeName || null,
             createdAt: new Date().toISOString(),
           };
         }),

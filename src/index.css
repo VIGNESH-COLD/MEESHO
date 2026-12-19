@@ -2811,3 +2811,32 @@ footer > div > a:not(.logo) {
     grid-template-columns: repeat(2, 1fr);
   }
 }
+
+.admin-kpi-grid {
+  grid-template-columns: repeat(auto-fit, minmax(135px, 1fr));
+}
+.role-filter-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 14px;
+}
+.role-filter-chip {
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--ink);
+  border-radius: 999px;
+  padding: 6px 14px;
+  font-size: 12px;
+  font-weight: 550;
+  cursor: pointer;
+}
+.role-filter-chip.active {
+  background: var(--purple);
+  color: var(--surface);
+  border-color: var(--purple);
+}
+.role-customer {
+  background: #f1eef2;
+  color: #5a4c5e;
+}
