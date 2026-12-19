@@ -2,11 +2,70 @@ import { useState, type ReactNode } from "react";
 import {
   StoreContext,
   type Address,
+  type CouponResult,
   type Order,
   type Profile,
+  type Review,
   type Store,
 } from "./store-context";
 import { cartKey, findProduct, products, type CartItem } from "./catalog";
+
+const DEMO_COUPONS: Array<{
+  code: string;
+  description: string;
+  type: "percent" | "flat";
+  value: number;
+  minSubtotal: number;
+  maxDiscount?: number;
+}> = [
+  {
+    code: "SAVE10",
+    description: "10% off orders above ₹499 (up to ₹300)",
+    type: "percent",
+    value: 10,
+    minSubtotal: 499,
+    maxDiscount: 300,
+  },
+  {
+    code: "WELCOME100",
+    description: "Flat ₹100 off orders above ₹699",
+    type: "flat",
+    value: 100,
+    minSubtotal: 699,
+  },
+  {
+    code: "FESTIVE15",
+    description: "15% off orders above ₹999 (up to ₹500)",
+    type: "percent",
+    value: 15,
+    minSubtotal: 999,
+    maxDiscount: 500,
+  },
+];
+function evalDemoCoupon(rawCode: string, subtotal: number): CouponResult {
+  const code = rawCode.trim().toUpperCase();
+  if (!code) return { valid: false, discount: 0, message: "Enter a coupon code." };
+  const c = DEMO_COUPONS.find((x) => x.code === code);
+  if (!c)
+    return { valid: false, discount: 0, message: "This coupon code is not valid." };
+  if (subtotal < c.minSubtotal)
+    return {
+      valid: false,
+      discount: 0,
+      message: `Add ₹${c.minSubtotal - subtotal} more to use ${c.code}.`,
+    };
+  let discount =
+    c.type === "percent" ? Math.floor((subtotal * c.value) / 100) : c.value;
+  if (c.maxDiscount) discount = Math.min(discount, c.maxDiscount);
+  discount = Math.min(discount, subtotal);
+  return {
+    valid: true,
+    code: c.code,
+    discount,
+    description: c.description,
+    message: `${c.code} applied — you save ₹${discount}.`,
+  };
+}
 
 type Account = Profile & { salt: string; hash: string };
 type Data = {
@@ -17,6 +76,7 @@ type Data = {
   wishes: Record<string, string[]>;
   addresses: Record<string, Address[]>;
   orders: Record<string, Order[]>;
+  reviews: Review[];
 };
 const blank: Data = {
   version: 1,
@@ -26,6 +86,7 @@ const blank: Data = {
   wishes: {},
   addresses: {},
   orders: {},
+  reviews: [],
 };
 function read(): Data {
   try {
@@ -40,6 +101,7 @@ function read(): Data {
         ...value,
         addresses: value.addresses || {},
         orders: value.orders || {},
+        reviews: Array.isArray(value.reviews) ? value.reviews : [],
       };
   } catch {
     /* A new session can recover from a corrupt or unavailable store. */
@@ -271,7 +333,10 @@ export function DemoStoreProvider({ children }: { children: ReactNode }) {
       }));
       toast("Default address updated");
     },
-    async placeOrder(addressId, paymentMethod, paymentRef) {
+    async validateCoupon(code, subtotal) {
+      return evalDemoCoupon(code, subtotal);
+    },
+    async placeOrder(addressId, paymentMethod, paymentRef, couponCode) {
       if (!profile) throw new Error("Please log in to place an order.");
       const addr = (data.addresses[owner] || []).find(
         (a) => a.id === addressId,
@@ -295,6 +360,14 @@ export function DemoStoreProvider({ children }: { children: ReactNode }) {
         };
       });
       const subtotal = items.reduce((sum, i) => sum + i.lineTotal, 0);
+      let appliedCode: string | null = null;
+      let discount = 0;
+      if (couponCode?.trim()) {
+        const check = evalDemoCoupon(couponCode, subtotal);
+        if (!check.valid) throw new Error(check.message);
+        appliedCode = check.code || null;
+        discount = check.discount;
+      }
       const order: Order = {
         id: crypto.randomUUID(),
         orderNumber: `MSH-${crypto.randomUUID().replace(/-/g, "").slice(0, 8).toUpperCase()}`,
@@ -302,9 +375,11 @@ export function DemoStoreProvider({ children }: { children: ReactNode }) {
         paymentMethod,
         paymentStatus: paymentMethod === "cod" ? "pending" : "paid",
         paymentRef: paymentRef?.trim() || null,
+        couponCode: appliedCode,
+        discount,
         subtotal,
         deliveryFee: 0,
-        total: subtotal,
+        total: Math.max(0, subtotal - discount),
         shippingAddress: {
           fullName: addr.fullName,
           phone: addr.phone,
@@ -345,6 +420,63 @@ export function DemoStoreProvider({ children }: { children: ReactNode }) {
         },
       }));
       toast("Order cancelled");
+    },
+    async getReviews(productId) {
+      return (data.reviews || [])
+        .filter((r) => r.productId === productId)
+        .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+    },
+    async submitReview(productId, input) {
+      if (!profile) throw new Error("Please log in to write a review.");
+      const comment = input.comment.trim();
+      if (comment.length < 5)
+        throw new Error("Write at least 5 characters for your review.");
+      const review: Review = {
+        id: crypto.randomUUID(),
+        productId,
+        userId: profile.id,
+        reviewerName: profile.name,
+        rating: Math.max(1, Math.min(5, Math.round(input.rating))),
+        title: input.title.trim(),
+        comment,
+        createdAt: new Date().toISOString(),
+      };
+      commit((p) => ({
+        ...p,
+        reviews: [
+          review,
+          ...(p.reviews || []).filter(
+            (r) => !(r.productId === productId && r.userId === profile.id),
+          ),
+        ],
+      }));
+      toast("Review saved");
+    },
+    async deleteReview(reviewId) {
+      commit((p) => ({
+        ...p,
+        reviews: (p.reviews || []).filter(
+          (r) => !(r.id === reviewId && r.userId === owner),
+        ),
+      }));
+      toast("Review removed");
+    },
+    async requestPasswordReset() {
+      toast("Password reset emails require the connected Supabase backend.");
+    },
+    async updatePassword(password) {
+      if (!profile) throw new Error("Please log in first.");
+      if (password.length < 8)
+        throw new Error("Use a password with at least 8 characters.");
+      const salt = crypto.randomUUID();
+      const hash = await passwordHash(password, salt);
+      commit((p) => ({
+        ...p,
+        accounts: p.accounts.map((a) =>
+          a.id === profile.id ? { ...a, salt, hash } : a,
+        ),
+      }));
+      toast("Password updated");
     },
     async signup(name, email, password) {
       const normalized = email.trim().toLowerCase();

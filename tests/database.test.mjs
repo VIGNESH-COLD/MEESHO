@@ -18,6 +18,7 @@ test("Postgres migrations enforce account isolation, stock limits and idempotent
       "001_storefront.sql",
       "002_account_sync.sql",
       "003_checkout_orders.sql",
+      "004_reviews_and_coupons.sql",
     ])
       await db.exec(
         await fs.readFile(
@@ -247,6 +248,58 @@ test("Postgres migrations enforce account isolation, stock limits and idempotent
       ])
     ).rows[0].stock;
     assert.equal(stockAfterCancel, stockBefore);
+
+    // Coupons and product reviews
+    const couponCheck = (
+      await as(null, (tx) =>
+        tx.query("select public.calculate_coupon_discount('SAVE10', 1000) as r"),
+      "anon",
+      )
+    ).rows[0].r;
+    assert.equal(couponCheck.valid, true);
+    assert.equal(couponCheck.discount, 100);
+    await as(alice, (tx) => change(tx, 2));
+    const discountedOrder = (
+      await as(alice, (tx) =>
+        tx.query(
+          "select public.place_order($1,'cod',null,'SAVE10') as r",
+          [addr.id],
+        ),
+      )
+    ).rows[0].r;
+    const savedDiscount = (
+      await as(alice, (tx) =>
+        tx.query("select coupon_code,discount,total,subtotal from public.orders where id=$1", [
+          discountedOrder.id,
+        ]),
+      )
+    ).rows[0];
+    assert.equal(savedDiscount.coupon_code, "SAVE10");
+    assert.equal(savedDiscount.total, savedDiscount.subtotal - savedDiscount.discount);
+    await as(alice, (tx) =>
+      tx.query("select public.cancel_order($1)", [discountedOrder.id]),
+    );
+    await as(alice, (tx) =>
+      tx.query(
+        "insert into public.product_reviews(product_id,user_id,reviewer_name,rating,title,comment) values($1,$2,'Alice',5,'Great','Really loved the fabric and fit.')",
+        [variant.product_id, alice],
+      ),
+    );
+    const anonReviews = await as(
+      null,
+      (tx) =>
+        tx.query("select id from public.product_reviews where product_id=$1", [
+          variant.product_id,
+        ]),
+      "anon",
+    );
+    assert.equal(anonReviews.rows.length, 1);
+    const bobDelete = await as(bob, (tx) =>
+      tx.query("delete from public.product_reviews where product_id=$1 returning id", [
+        variant.product_id,
+      ]),
+    );
+    assert.equal(bobDelete.rows.length, 0);
   } finally {
     await db.close();
   }

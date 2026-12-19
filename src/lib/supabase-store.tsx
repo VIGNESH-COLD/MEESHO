@@ -19,12 +19,14 @@ import {
 import {
   StoreContext,
   type Address,
+  type CouponResult,
   type Order,
   type OrderItem,
   type PaymentMethod,
   type PaymentStatus,
   type OrderStatus,
   type Profile,
+  type Review,
   type Store,
 } from "./store-context";
 
@@ -95,6 +97,8 @@ async function loadAccount(
     paymentMethod: row.payment_method as PaymentMethod,
     paymentStatus: row.payment_status as PaymentStatus,
     paymentRef: row.payment_ref,
+    couponCode: (row as { coupon_code?: string | null }).coupon_code ?? null,
+    discount: Number((row as { discount?: number }).discount ?? 0),
     subtotal: row.subtotal,
     deliveryFee: row.delivery_fee,
     total: row.total,
@@ -539,7 +543,21 @@ export function SupabaseStoreProvider({ children }: { children: ReactNode }) {
       }
       toast("Default address updated");
     },
-    async placeOrder(addressId, paymentMethod, paymentRef) {
+    async validateCoupon(code, subtotal) {
+      const { data, error } = await db.rpc("calculate_coupon_discount", {
+        p_code: code,
+        p_subtotal: subtotal,
+      });
+      if (error) {
+        return {
+          valid: false,
+          discount: 0,
+          message: error.message || "Could not validate coupon right now.",
+        } satisfies CouponResult;
+      }
+      return data as CouponResult;
+    },
+    async placeOrder(addressId, paymentMethod, paymentRef, couponCode) {
       const user = userRef.current;
       if (!user) throw new Error("Please log in to place an order.");
       await queue.current;
@@ -547,6 +565,7 @@ export function SupabaseStoreProvider({ children }: { children: ReactNode }) {
         p_address_id: addressId,
         p_payment_method: paymentMethod,
         p_payment_ref: paymentRef || null,
+        p_coupon_code: couponCode?.trim() || null,
       });
       if (error) throw new Error(error.message);
       const result = data as { id: string; orderNumber: string };
@@ -573,6 +592,76 @@ export function SupabaseStoreProvider({ children }: { children: ReactNode }) {
         setAccount(loaded);
       }
       toast("Order cancelled");
+    },
+    async getReviews(productId) {
+      const { data, error } = await db
+        .from("product_reviews")
+        .select("id,product_id,user_id,reviewer_name,rating,title,comment,created_at")
+        .eq("product_id", productId)
+        .order("created_at", { ascending: false });
+      if (error) {
+        if (isMissingTable(error)) return [];
+        throw new Error(error.message);
+      }
+      return (data || []).map(
+        (r): Review => ({
+          id: r.id,
+          productId: r.product_id,
+          userId: r.user_id,
+          reviewerName: r.reviewer_name,
+          rating: r.rating,
+          title: r.title,
+          comment: r.comment,
+          createdAt: r.created_at,
+        }),
+      );
+    },
+    async submitReview(productId, input) {
+      const user = userRef.current;
+      if (!user || !accountRef.current)
+        throw new Error("Please log in to write a review.");
+      const comment = input.comment.trim();
+      if (comment.length < 5)
+        throw new Error("Write at least 5 characters for your review.");
+      const { error } = await db.from("product_reviews").upsert(
+        {
+          product_id: productId,
+          user_id: user.id,
+          reviewer_name: accountRef.current.profile.name,
+          rating: Math.max(1, Math.min(5, Math.round(input.rating))),
+          title: input.title.trim(),
+          comment,
+        },
+        { onConflict: "product_id,user_id" },
+      );
+      if (error) throw new Error(error.message);
+      toast("Review saved");
+    },
+    async deleteReview(reviewId) {
+      const user = userRef.current;
+      if (!user) throw new Error("Please log in again.");
+      const { error } = await db
+        .from("product_reviews")
+        .delete()
+        .eq("id", reviewId)
+        .eq("user_id", user.id);
+      if (error) throw new Error(error.message);
+      toast("Review removed");
+    },
+    async requestPasswordReset(email) {
+      const { error } = await db.auth.resetPasswordForEmail(
+        email.trim().toLowerCase(),
+        { redirectTo: `${window.location.origin}/auth/reset` },
+      );
+      if (error) throw new Error(error.message);
+      toast("Check your email for a password reset link");
+    },
+    async updatePassword(password) {
+      if (password.length < 8)
+        throw new Error("Use a password with at least 8 characters.");
+      const { error } = await db.auth.updateUser({ password });
+      if (error) throw new Error(error.message);
+      toast("Password updated");
     },
     async signup(name, email, password) {
       if (name.trim().length < 2)

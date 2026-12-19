@@ -20,8 +20,30 @@ export type Address = {
 };
 export type NewAddress = Omit<Address, "id">;
 export type PaymentMethod = "cod" | "upi" | "card";
-export type OrderStatus = "placed" | "confirmed" | "cancelled";
+export type OrderStatus =
+  | "placed"
+  | "confirmed"
+  | "shipped"
+  | "delivered"
+  | "cancelled";
 export type PaymentStatus = "pending" | "paid" | "refunded";
+export type CouponResult = {
+  valid: boolean;
+  code?: string;
+  discount: number;
+  description?: string;
+  message: string;
+};
+export type Review = {
+  id: string;
+  productId: string;
+  userId: string;
+  reviewerName: string;
+  rating: number;
+  title: string;
+  comment: string;
+  createdAt: string;
+};
 export type OrderItem = {
   id: string;
   productId: string;
@@ -40,6 +62,8 @@ export type Order = {
   paymentMethod: PaymentMethod;
   paymentStatus: PaymentStatus;
   paymentRef: string | null;
+  couponCode: string | null;
+  discount: number;
   subtotal: number;
   deliveryFee: number;
   total: number;
@@ -72,12 +96,22 @@ export type Store = {
   addAddress: (address: NewAddress) => Promise<Address>;
   deleteAddress: (id: string) => Promise<void>;
   setDefaultAddress: (id: string) => Promise<void>;
+  validateCoupon: (code: string, subtotal: number) => Promise<CouponResult>;
   placeOrder: (
     addressId: string,
     paymentMethod: PaymentMethod,
     paymentRef?: string,
+    couponCode?: string,
   ) => Promise<{ id: string; orderNumber: string }>;
   cancelOrder: (orderId: string) => Promise<void>;
+  getReviews: (productId: string) => Promise<Review[]>;
+  submitReview: (
+    productId: string,
+    input: { rating: number; title: string; comment: string },
+  ) => Promise<void>;
+  deleteReview: (reviewId: string) => Promise<void>;
+  requestPasswordReset: (email: string) => Promise<void>;
+  updatePassword: (password: string) => Promise<void>;
   signup: (
     name: string,
     email: string,

@@ -54,8 +54,10 @@ import {
 import { StoreProvider } from "./lib/store";
 import {
   useStore,
+  type CouponResult,
   type Order,
   type PaymentMethod,
+  type Review,
 } from "./lib/store-context";
 
 const client = new QueryClient();
@@ -770,6 +772,7 @@ function ProductDetails({ id }: { id: string }) {
           </div>
         </section>
       </div>
+      <ReviewsSection productId={p.id} />
       <section className="related">
         <h2>A few more you might love</h2>
         <div className="product-grid">
@@ -782,6 +785,150 @@ function ProductDetails({ id }: { id: string }) {
         </div>
       </section>
     </main>
+  );
+}
+function ReviewsSection({ productId }: { productId: string }) {
+  const { profile, getReviews, submitReview, deleteReview } = useStore();
+  const [reviews, setReviews] = useState<Review[]>([]);
+  const [rating, setRating] = useState(5);
+  const [title, setTitle] = useState("");
+  const [comment, setComment] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  useEffect(() => {
+    let active = true;
+    void getReviews(productId)
+      .then((rows) => {
+        if (active) setReviews(rows);
+      })
+      .catch(() => {
+        if (active) setReviews([]);
+      });
+    return () => {
+      active = false;
+    };
+  }, [productId, getReviews]);
+  async function handleSubmit(e: FormEvent) {
+    e.preventDefault();
+    setError("");
+    setBusy(true);
+    try {
+      await submitReview(productId, { rating, title, comment });
+      setTitle("");
+      setComment("");
+      setReviews(await getReviews(productId));
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : "Could not save your review.",
+      );
+    } finally {
+      setBusy(false);
+    }
+  }
+  async function handleDelete(id: string) {
+    try {
+      await deleteReview(id);
+      setReviews(await getReviews(productId));
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : "Could not remove your review.",
+      );
+    }
+  }
+  return (
+    <section className="reviews-section">
+      <div className="panel-head">
+        <h2>Customer reviews ({reviews.length})</h2>
+      </div>
+      {profile ? (
+        <form className="panel-card review-form" onSubmit={handleSubmit}>
+          <h3>Write a review</h3>
+          <div className="star-picker" role="radiogroup" aria-label="Rating">
+            {[1, 2, 3, 4, 5].map((value) => (
+              <button
+                key={value}
+                type="button"
+                className={value <= rating ? "active" : ""}
+                aria-label={`${value} ${value === 1 ? "star" : "stars"}`}
+                aria-checked={value === rating}
+                role="radio"
+                onClick={() => setRating(value)}
+              >
+                <Star size={20} fill={value <= rating ? "currentColor" : "none"} />
+              </button>
+            ))}
+            <span>{rating} / 5</span>
+          </div>
+          <label>
+            Headline (optional)
+            <input
+              value={title}
+              onChange={(e) => setTitle(e.target.value)}
+              placeholder="Great quality for the price"
+              maxLength={100}
+            />
+          </label>
+          <label>
+            Your review
+            <textarea
+              value={comment}
+              onChange={(e) => setComment(e.target.value)}
+              placeholder="Share what you liked or how it fits…"
+              rows={3}
+              required
+              minLength={5}
+              maxLength={800}
+            />
+          </label>
+          {error && (
+            <p className="error" role="alert">
+              {error}
+            </p>
+          )}
+          <button className="button" disabled={busy}>
+            {busy ? "Posting…" : "Post review"}
+          </button>
+        </form>
+      ) : (
+        <div className="inline-note">
+          <Link to={`/auth?next=/product/${productId}`}>Log in</Link> to share
+          a review for this product.
+        </div>
+      )}
+      {reviews.length > 0 ? (
+        <div className="reviews-list">
+          {reviews.map((review) => (
+            <article className="panel-card review-card" key={review.id}>
+              <div className="review-head">
+                <div>
+                  <span className="rating">
+                    {review.rating} <Star size={11} fill="currentColor" />
+                  </span>
+                  <strong>{review.reviewerName}</strong>
+                  <span className="muted-meta">
+                    {orderDate(review.createdAt)}
+                  </span>
+                </div>
+                {profile?.id === review.userId && (
+                  <button
+                    type="button"
+                    className="remove-button"
+                    aria-label="Delete your review"
+                    onClick={() => void handleDelete(review.id)}
+                  >
+                    <Trash2 size={15} />
+                  </button>
+                )}
+              </div>
+              {review.title && <h4>{review.title}</h4>}
+              <p>{review.comment}</p>
+            </article>
+          ))}
+        </div>
+      ) : (
+        <p className="muted-meta">No customer reviews yet. Be the first!</p>
+      )}
+    </section>
   );
 }
 function WishlistPage() {
@@ -984,12 +1131,12 @@ function CartPage() {
   );
 }
 function AuthPage() {
-  const { profile, signup, login, backend } = useStore(),
+  const { profile, signup, login, requestPasswordReset, backend } = useStore(),
     [params] = useSearchParams(),
-    [mode, setMode] = useState<"login" | "signup">("login"),
+    [mode, setMode] = useState<"login" | "signup" | "forgot">("login"),
     [busy, setBusy] = useState(false),
     [error, setError] = useState(""),
-    [confirmation, setConfirmation] = useState(false),
+    [confirmation, setConfirmation] = useState(""),
     navigate = useNavigate();
   const destination = params.get("next") || "/profile",
     next =
@@ -1002,9 +1149,17 @@ function AuthPage() {
   async function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     setError("");
+    setConfirmation("");
     setBusy(true);
     const values = new FormData(e.currentTarget);
     try {
+      if (mode === "forgot") {
+        await requestPasswordReset(String(values.get("email")));
+        setConfirmation(
+          "If an account exists for that email, a password reset link is on its way.",
+        );
+        return;
+      }
       if (mode === "signup") {
         const result = await signup(
           String(values.get("name")),
@@ -1012,7 +1167,9 @@ function AuthPage() {
           String(values.get("password")),
         );
         if (result === "confirmation-required") {
-          setConfirmation(true);
+          setConfirmation(
+            "Check your email for a confirmation link, then return here to log in. If you already have an account, use Log in.",
+          );
           return;
         }
       } else
@@ -1059,23 +1216,27 @@ function AuthPage() {
         <h1>
           {mode === "login"
             ? "Lovely to see you again."
-            : "Make yourself at home."}
+            : mode === "signup"
+              ? "Make yourself at home."
+              : "Reset your password."}
         </h1>
         <p>
-          {backend === "supabase"
-            ? mode === "login"
-              ? "Log in to your account."
-              : "Create your account."
-            : mode === "login"
-              ? "Log in to your local demo account."
-              : "Create your local demo account."}
+          {mode === "forgot"
+            ? "Enter your email to receive a reset link."
+            : backend === "supabase"
+              ? mode === "login"
+                ? "Log in to your account."
+                : "Create your account."
+              : mode === "login"
+                ? "Log in to your local demo account."
+                : "Create your local demo account."}
         </p>
         <div className="auth-tabs">
           <button
             className={mode === "login" ? "active" : ""}
             onClick={() => {
               setMode("login");
-              setConfirmation(false);
+              setConfirmation("");
               setError("");
             }}
           >
@@ -1085,7 +1246,7 @@ function AuthPage() {
             className={mode === "signup" ? "active" : ""}
             onClick={() => {
               setMode("signup");
-              setConfirmation(false);
+              setConfirmation("");
               setError("");
             }}
           >
@@ -1094,8 +1255,7 @@ function AuthPage() {
         </div>
         {confirmation && (
           <div className="inline-note" role="status">
-            Check your email for a confirmation link, then return here to log
-            in. If you already have an account, use Log in.
+            {confirmation}
           </div>
         )}
         <form onSubmit={submit} key={mode}>
@@ -1123,22 +1283,37 @@ function AuthPage() {
               maxLength={160}
             />
           </label>
-          <label>
-            Password
-            <input
-              name="password"
-              type="password"
-              placeholder={
-                mode === "signup" ? "At least 8 characters" : "Your password"
-              }
-              autoComplete={
-                mode === "signup" ? "new-password" : "current-password"
-              }
-              required
-              minLength={mode === "signup" ? 8 : 1}
-              maxLength={128}
-            />
-          </label>
+          {mode !== "forgot" && (
+            <label>
+              Password
+              <input
+                name="password"
+                type="password"
+                placeholder={
+                  mode === "signup" ? "At least 8 characters" : "Your password"
+                }
+                autoComplete={
+                  mode === "signup" ? "new-password" : "current-password"
+                }
+                required
+                minLength={mode === "signup" ? 8 : 1}
+                maxLength={128}
+              />
+            </label>
+          )}
+          {mode === "login" && (
+            <button
+              type="button"
+              className="text-link forgot-link"
+              onClick={() => {
+                setMode("forgot");
+                setConfirmation("");
+                setError("");
+              }}
+            >
+              Forgot password?
+            </button>
+          )}
           {error && (
             <p className="error" role="alert">
               {error}
@@ -1149,9 +1324,11 @@ function AuthPage() {
               ? "Please wait…"
               : mode === "login"
                 ? "Log in"
-                : backend === "supabase"
-                  ? "Create account"
-                  : "Create demo account"}
+                : mode === "forgot"
+                  ? "Send reset link"
+                  : backend === "supabase"
+                    ? "Create account"
+                    : "Create demo account"}
             <ArrowRight size={18} />
           </button>
         </form>
@@ -1354,7 +1531,8 @@ function AddressForm({
   );
 }
 function CheckoutPage() {
-  const { profile, cart, products, addresses, placeOrder } = useStore();
+  const { profile, cart, products, addresses, validateCoupon, placeOrder } =
+    useStore();
   const navigate = useNavigate();
   const defaultId =
     addresses.find((a) => a.isDefault)?.id || addresses[0]?.id || "";
@@ -1363,6 +1541,9 @@ function CheckoutPage() {
   const [method, setMethod] = useState<PaymentMethod>("cod");
   const [upiId, setUpiId] = useState("");
   const [cardLast4, setCardLast4] = useState("");
+  const [couponInput, setCouponInput] = useState("");
+  const [appliedCoupon, setAppliedCoupon] = useState<CouponResult | null>(null);
+  const [couponBusy, setCouponBusy] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const effectiveAddressId =
@@ -1423,7 +1604,12 @@ function CheckoutPage() {
     }
     setBusy(true);
     try {
-      const placed = await placeOrder(activeAddressId, method, paymentRef);
+      const placed = await placeOrder(
+        activeAddressId,
+        method,
+        paymentRef,
+        appliedCoupon?.valid ? appliedCoupon.code : undefined,
+      );
       navigate(`/orders/${placed.id}?placed=1`, { replace: true });
     } catch (err) {
       setError(
@@ -1433,6 +1619,17 @@ function CheckoutPage() {
       setBusy(false);
     }
   }
+  async function applyCoupon() {
+    setCouponBusy(true);
+    try {
+      const res = await validateCoupon(couponInput, total);
+      setAppliedCoupon(res);
+    } finally {
+      setCouponBusy(false);
+    }
+  }
+  const discount = appliedCoupon?.valid ? appliedCoupon.discount : 0;
+  const payable = Math.max(0, total - discount);
   return (
     <main className="page-width collection-page">
       <div className="page-heading">
@@ -1621,17 +1818,68 @@ function CheckoutPage() {
               </div>
             ))}
           </div>
+          <div className="coupon-box">
+            <div className="coupon-row">
+              <input
+                value={couponInput}
+                onChange={(e) => setCouponInput(e.target.value.toUpperCase())}
+                placeholder="Coupon code (SAVE10)"
+                aria-label="Coupon code"
+                maxLength={24}
+              />
+              <button
+                type="button"
+                className="button secondary"
+                disabled={couponBusy || !couponInput.trim()}
+                onClick={() => void applyCoupon()}
+              >
+                {couponBusy ? "…" : "Apply"}
+              </button>
+            </div>
+            {appliedCoupon && (
+              <p
+                className={
+                  appliedCoupon.valid ? "coupon-msg green" : "coupon-msg error"
+                }
+                role="status"
+              >
+                {appliedCoupon.message}{" "}
+                {appliedCoupon.valid && (
+                  <button
+                    type="button"
+                    className="text-link"
+                    onClick={() => {
+                      setAppliedCoupon(null);
+                      setCouponInput("");
+                    }}
+                  >
+                    Remove
+                  </button>
+                )}
+              </p>
+            )}
+            <small className="muted-meta">
+              Try <code>SAVE10</code>, <code>WELCOME100</code>, or{" "}
+              <code>FESTIVE15</code>
+            </small>
+          </div>
           <div>
             <span>Product total</span>
             <span>{money(total)}</span>
           </div>
+          {discount > 0 && (
+            <div>
+              <span>Coupon ({appliedCoupon?.code})</span>
+              <strong className="green">−{money(discount)}</strong>
+            </div>
+          )}
           <div>
             <span>Delivery</span>
             <strong className="green">FREE</strong>
           </div>
           <div className="summary-total">
             <strong>Total payable</strong>
-            <strong>{money(total)}</strong>
+            <strong>{money(payable)}</strong>
           </div>
           {error && (
             <p className="error" role="alert">
@@ -1656,7 +1904,7 @@ function CheckoutPage() {
               ? "Placing order…"
               : method === "cod"
                 ? "Place order"
-                : `Pay ${money(total)} & place order`}
+                : `Pay ${money(payable)} & place order`}
             <ArrowRight size={17} />
           </button>
         </aside>
@@ -1665,14 +1913,47 @@ function CheckoutPage() {
   );
 }
 function OrderStatusBadge({ status }: { status: Order["status"] }) {
+  const labels: Record<Order["status"], string> = {
+    placed: "Placed",
+    confirmed: "Confirmed",
+    shipped: "Shipped",
+    delivered: "Delivered",
+    cancelled: "Cancelled",
+  };
+  return <span className={`order-badge order-${status}`}>{labels[status]}</span>;
+}
+function OrderTimeline({ status }: { status: Order["status"] }) {
+  if (status === "cancelled") {
+    return (
+      <div className="order-timeline cancelled">
+        <strong>This order was cancelled.</strong>
+        <span>Any simulated online payment is marked refunded.</span>
+      </div>
+    );
+  }
+  const steps: Array<{ key: Order["status"]; label: string }> = [
+    { key: "placed", label: "Placed" },
+    { key: "confirmed", label: "Confirmed" },
+    { key: "shipped", label: "Shipped" },
+    { key: "delivered", label: "Delivered" },
+  ];
+  const currentIdx = steps.findIndex((s) => s.key === status);
   return (
-    <span className={`order-badge order-${status}`}>
-      {status === "placed"
-        ? "Placed"
-        : status === "confirmed"
-          ? "Confirmed"
-          : "Cancelled"}
-    </span>
+    <ol className="order-timeline" aria-label="Order tracking">
+      {steps.map((step, idx) => (
+        <li
+          key={step.key}
+          className={
+            idx < currentIdx ? "done" : idx === currentIdx ? "active" : ""
+          }
+        >
+          <span className="timeline-dot">
+            {idx <= currentIdx ? <Check size={12} /> : null}
+          </span>
+          <span>{step.label}</span>
+        </li>
+      ))}
+    </ol>
   );
 }
 function OrdersPage() {
@@ -1859,6 +2140,12 @@ function OrderDetailPage() {
       <div className="cart-layout">
         <div className="checkout-steps">
           <section className="panel-card">
+            <h2>
+              <Truck size={18} /> Order tracking
+            </h2>
+            <OrderTimeline status={order.status} />
+          </section>
+          <section className="panel-card">
             <h2>Items ({order.items.reduce((s, i) => s + i.quantity, 0)})</h2>
             {order.items.map((item) => (
               <div className="cart-row" key={item.id}>
@@ -1920,6 +2207,12 @@ function OrderDetailPage() {
             <span>Product total</span>
             <span>{money(order.subtotal)}</span>
           </div>
+          {order.discount > 0 && (
+            <div>
+              <span>Coupon ({order.couponCode || "Applied"})</span>
+              <strong className="green">−{money(order.discount)}</strong>
+            </div>
+          )}
           <div>
             <span>Delivery</span>
             <strong className="green">
@@ -1935,7 +2228,7 @@ function OrderDetailPage() {
               {error}
             </p>
           )}
-          {order.status !== "cancelled" && (
+          {(order.status === "placed" || order.status === "confirmed") && (
             <button
               className="button secondary"
               type="button"
@@ -2177,6 +2470,62 @@ function ProfilePage() {
     </main>
   );
 }
+function ResetPasswordPage() {
+  const { updatePassword } = useStore();
+  const navigate = useNavigate();
+  const [password, setPassword] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  async function submit(e: FormEvent) {
+    e.preventDefault();
+    setError("");
+    setBusy(true);
+    try {
+      await updatePassword(password);
+      navigate("/profile", { replace: true });
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : "Could not update your password.",
+      );
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <main className="page-width collection-page">
+      <div className="panel-card reset-card">
+        <h1>Choose a new password</h1>
+        <p className="muted-meta">
+          Enter a new password with at least 8 characters.
+        </p>
+        <form className="address-form" onSubmit={submit}>
+          <label>
+            New password
+            <input
+              type="password"
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              placeholder="At least 8 characters"
+              autoComplete="new-password"
+              required
+              minLength={8}
+              maxLength={128}
+            />
+          </label>
+          {error && (
+            <p className="error" role="alert">
+              {error}
+            </p>
+          )}
+          <button className="button" disabled={busy}>
+            {busy ? "Updating…" : "Update password"}
+            <Check size={16} />
+          </button>
+        </form>
+      </div>
+    </main>
+  );
+}
 function Shell() {
   const { notice, storageError, loading, error, reload, clearError } =
       useStore(),
@@ -2220,6 +2569,7 @@ function Shell() {
             <Route path="/orders/:id" element={<OrderDetailPage />} />
             <Route path="/auth" element={<AuthPage />} />
             <Route path="/auth/callback" element={<AuthPage />} />
+            <Route path="/auth/reset" element={<ResetPasswordPage />} />
             <Route path="/profile" element={<ProfilePage />} />
             <Route
               path="*"
