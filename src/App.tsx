@@ -146,17 +146,19 @@ function Header() {
               Search
             </button>
           </form>
-          <button
-            type="button"
-            className={`reseller-toggle ${resellerMode ? "active" : ""}`}
-            aria-pressed={resellerMode}
-            onClick={toggleResellerMode}
-          >
-            <StoreIcon size={16} />
-            <span>{resellerMode ? "Reseller ON" : "Reseller Mode"}</span>
-          </button>
+          {!profile?.isAdmin && (
+            <button
+              type="button"
+              className={`reseller-toggle ${resellerMode ? "active" : ""}`}
+              aria-pressed={resellerMode}
+              onClick={toggleResellerMode}
+            >
+              <StoreIcon size={16} />
+              <span>{resellerMode ? "Reseller ON" : "Reseller Mode"}</span>
+            </button>
+          )}
           <nav className="account-nav" aria-label="Your account">
-            {resellerMode && (
+            {resellerMode && !profile?.isAdmin && (
               <NavLink to="/reseller">
                 <TrendingUp size={22} />
                 <span>My Shop</span>
@@ -224,7 +226,7 @@ function Footer() {
   );
 }
 function ProductCard({ product: p }: { product: Product }) {
-  const { wishlist, toggleWish, pending, resellerMode } = useStore();
+  const { wishlist, toggleWish, pending, resellerMode, profile } = useStore();
   const openAddToShop = useContext(ResellerModalContext);
   const saved = wishlist.includes(p.id);
   return (
@@ -264,7 +266,7 @@ function ProductCard({ product: p }: { product: Product }) {
           </span>
           <span>{p.reviews.toLocaleString("en-IN")} Reviews</span>
         </div>
-        {resellerMode && (
+        {resellerMode && !profile?.isAdmin && (
           <button
             type="button"
             className="button secondary add-shop-btn"
@@ -2448,10 +2450,17 @@ function ProfilePage() {
             <StoreIcon size={18} />
             Seller portal
           </Link>
-          <Link to="/reseller">
-            <TrendingUp size={18} />
-            Reseller shop
-          </Link>
+          {profile.isAdmin ? (
+            <Link to="/admin">
+              <ShieldCheck size={18} />
+              Admin console
+            </Link>
+          ) : (
+            <Link to="/reseller">
+              <TrendingUp size={18} />
+              Reseller shop
+            </Link>
+          )}
           <div className="demo-note">
             {backend === "supabase"
               ? "Connected account"
@@ -2871,6 +2880,19 @@ function ResellerDashboardPage() {
           text="Log in to pick products, add your profit margin, and share a branded shop link on WhatsApp."
           action="Log in / Sign up"
           to="/auth?next=/reseller"
+        />
+      </main>
+    );
+  }
+  if (profile.isAdmin) {
+    return (
+      <main className="page-width collection-page">
+        <Empty
+          icon="search"
+          title="Reseller shops are disabled for admins"
+          text="Admin accounts manage the store catalog, orders, sellers, and users from the Admin Console instead of creating a reseller shop."
+          action="Open Admin Console"
+          to="/admin"
         />
       </main>
     );
@@ -4499,12 +4521,16 @@ function AdminPage() {
   );
 }
 function Shell() {
-  const { notice, storageError, loading, error, reload, clearError } =
+  const { notice, storageError, loading, error, reload, clearError, profile } =
       useStore(),
     location = useLocation(),
     [shopProduct, setShopProduct] = useState<Product | null>(null);
   return (
-    <ResellerModalContext.Provider value={(p) => setShopProduct(p)}>
+    <ResellerModalContext.Provider
+      value={(p) => {
+        if (!profile?.isAdmin) setShopProduct(p);
+      }}
+    >
       <a className="skip-link" href="#main-content">
         Skip to content
       </a>
@@ -4564,7 +4590,7 @@ function Shell() {
         )}
       </div>
       <Footer />
-      {shopProduct && (
+      {shopProduct && !profile?.isAdmin && (
         <AddToShopModal
           product={shopProduct}
           onClose={() => setShopProduct(null)}

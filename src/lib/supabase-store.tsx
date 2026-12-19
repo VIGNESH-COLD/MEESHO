@@ -370,9 +370,13 @@ export function SupabaseStoreProvider({ children }: { children: ReactNode }) {
     wishlist,
     addresses,
     orders,
-    resellerMode,
+    resellerMode: !current?.profile?.isAdmin && resellerMode,
     activeShopSlug,
     toggleResellerMode() {
+      if (current?.profile?.isAdmin) {
+        toast("Reseller Mode is disabled for admin accounts");
+        return;
+      }
       setResellerMode((prev) => {
         toast(prev ? "Reseller Mode off" : "Reseller Mode on");
         return !prev;
@@ -701,6 +705,8 @@ export function SupabaseStoreProvider({ children }: { children: ReactNode }) {
     async saveResellerShop({ shopName, slug, bio }) {
       const user = userRef.current;
       if (!user) throw new Error("Please log in to manage your shop.");
+      if (current?.profile?.isAdmin)
+        throw new Error("Admin accounts cannot create a reseller shop.");
       const { error } = await db.rpc("upsert_reseller_shop", {
         p_shop_name: shopName,
         p_slug: slug,
@@ -712,6 +718,8 @@ export function SupabaseStoreProvider({ children }: { children: ReactNode }) {
     async upsertResellerItem(productId, margin) {
       const user = userRef.current;
       if (!user) throw new Error("Please log in first.");
+      if (current?.profile?.isAdmin)
+        throw new Error("Admin accounts cannot add products to a reseller shop.");
       const { error } = await db.rpc("upsert_reseller_item", {
         p_product_id: productId,
         p_margin: Math.round(margin),

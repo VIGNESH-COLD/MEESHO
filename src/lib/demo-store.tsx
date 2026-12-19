@@ -285,9 +285,13 @@ export function DemoStoreProvider({ children }: { children: ReactNode }) {
     wishlist,
     addresses,
     orders,
-    resellerMode,
+    resellerMode: !profile?.isAdmin && resellerMode,
     activeShopSlug,
     toggleResellerMode() {
+      if (profile?.isAdmin) {
+        toast("Reseller Mode is disabled for admin accounts");
+        return;
+      }
       setResellerMode((prev) => {
         toast(prev ? "Reseller Mode off" : "Reseller Mode on");
         return !prev;
@@ -606,6 +610,8 @@ export function DemoStoreProvider({ children }: { children: ReactNode }) {
     },
     async saveResellerShop({ shopName, slug, bio }) {
       if (!profile) throw new Error("Please log in to manage your shop.");
+      if (profile.isAdmin)
+        throw new Error("Admin accounts cannot create a reseller shop.");
       const cleanName = shopName.trim();
       const cleanSlug = slug.trim().toLowerCase();
       if (cleanName.length < 2 || cleanName.length > 70)

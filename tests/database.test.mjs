@@ -26,6 +26,7 @@ test("Postgres migrations enforce account isolation, stock limits and idempotent
       "006_admin_and_catalog.sql",
       "007_admin_users.sql",
       "008_seller_portal.sql",
+      "009_block_admin_reseller.sql",
     ])
       await db.exec(
         await fs.readFile(
@@ -427,6 +428,19 @@ test("Postgres migrations enforce account isolation, stock limits and idempotent
     );
     await as(alice, (tx) =>
       tx.query("select public.admin_set_user_admin($1, false)", [bob]),
+    );
+    // Admin accounts cannot create or update reseller shops or add reseller items
+    await assert.rejects(
+      as(alice, (tx) =>
+        tx.query("select public.upsert_reseller_shop('Admin Shop','admin-shop','')"),
+      ),
+      /admin accounts cannot create a reseller shop/i,
+    );
+    await assert.rejects(
+      as(alice, (tx) =>
+        tx.query("select public.upsert_reseller_item($1, 100)", [variant.product_id]),
+      ),
+      /admin accounts cannot add products to a reseller shop/i,
     );
 
     // Seller portal: onboarding, listing submission (pending/hidden), isolation, admin approval, orders & payout
